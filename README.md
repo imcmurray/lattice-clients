@@ -101,7 +101,7 @@ See [`docs/m2-testing.md`](docs/m2-testing.md) for the two-node test procedure.
   unverified until you do.
 - Building for Android with Gradle 9 required patching the vendored cargokit to use
   the injected `ExecOperations` service (Gradle 9 removed `Project.exec()`).
-- The **direct-vs-relay** chip reads iroh 1.0.1's *selected* path (`is_ip` vs
+- The **direct-vs-relay** chip reads iroh 1.5's *selected* path (`is_ip` vs
   `is_relay`) rather than a removed top-level "connection type" — it reflects the
   actual data path and updates when a relay link upgrades to a direct one.
 

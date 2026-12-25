@@ -1,5 +1,5 @@
 //! The `lattice-net` wire protocol (WIRE_VERSION 2), ported item by item from
-//! Lattice ece4d2d `examples/chat/src/bin/lattice-net.rs`.
+//! Lattice c6bb2e5 `examples/chat/src/bin/lattice-net.rs`.
 //!
 //! The wire bytes are identical to lattice-net, so a mobile node can dial a
 //! lattice-net listener and vice versa:
@@ -1130,7 +1130,7 @@ pub(crate) fn classify_failure(e: &Error) -> FailureKind {
     }
 }
 
-// Ported from lattice-net's tests (Lattice ece4d2d), adapted to the shared
+// Ported from lattice-net's tests (Lattice c6bb2e5), adapted to the shared
 // `std::sync::Mutex` session map / cache and the listener's `claimed` out-param.
 #[cfg(test)]
 mod tests {

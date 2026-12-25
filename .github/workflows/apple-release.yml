@@ -41,7 +41,7 @@ jobs:
         with:
           repository: imcmurray/lattice
           path: Lattice
-          ref: ece4d2d6fb263cbc4eb73485fd1cb8ac15d81e0f
+          ref: c6bb2e57bb4335e3a6b261a6319e81e7b389937f
 
       - name: Set up Rust (Apple desktop targets)
         uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88 # master
@@ -93,7 +93,7 @@ jobs:
         with:
           repository: imcmurray/lattice
           path: Lattice
-          ref: ece4d2d6fb263cbc4eb73485fd1cb8ac15d81e0f
+          ref: c6bb2e57bb4335e3a6b261a6319e81e7b389937f
 
       - name: Set up Rust (iOS targets)
         uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88 # master
