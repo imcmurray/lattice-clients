@@ -1,4 +1,4 @@
-// Copied from Lattice ece4d2d `examples/chat/src/bin/lattice-net/flood.rs`
+// Copied from Lattice c6bb2e5 `examples/chat/src/bin/lattice-net/flood.rs`
 // (lattice-net connection-flood limiter); keep in sync.
 
 //! Connection-flood limiter for the `lattice-net` listener.
