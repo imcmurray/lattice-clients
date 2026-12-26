@@ -482,6 +482,8 @@ impl LatticeNode {
         let root = Keypair::from_mnemonic(CryptoSuite::Hybrid, &mnemonic)?;
         let creds = load_or_provision_device(dir, passphrase, &root, now_secs())?;
         let (events_tx, events_rx) = mpsc::unbounded_channel();
+        let mut cache = RevocationCache::new();
+        cache.protect(creds.root.peer_id());
         Ok(Arc::new(Self {
             root,
             creds: Arc::new(creds),
@@ -490,7 +492,7 @@ impl LatticeNode {
             listen_task: Arc::new(Mutex::new(None)),
             dial_task: Arc::new(Mutex::new(None)),
             kept: std::sync::Mutex::new(KeptSessions::new()),
-            cache: std::sync::Mutex::new(RevocationCache::new()),
+            cache: std::sync::Mutex::new(cache),
             inbound: Arc::new(Semaphore::new(wire::MAX_LIVE_INBOUND)),
             events_tx,
             events_rx: Mutex::new(Some(events_rx)),
@@ -1413,6 +1415,25 @@ mod tests {
         assert!(LatticeNode::load(&dir, "wrong passphrase").is_err());
         assert!(!device_path(&dir).exists());
         assert!(!device_cert_path(&dir).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn node_load_keeps_own_root_list_when_cache_is_full() {
+        let dir = fresh_dir("own-root-list");
+        let id = generate_identity().unwrap();
+        store_identity(&dir, &id.mnemonic, PASS).unwrap();
+        let node = LatticeNode::load(&dir, PASS).unwrap();
+
+        let mut cache = lock(&node.cache);
+        assert!(cache.observe(node.root.revoke_devices(1, 0, &[]).unwrap()));
+        for _ in 0..wire::MAX_CACHED_ROOTS {
+            let other = Keypair::generate(CryptoSuite::Classical).unwrap();
+            assert!(cache.observe(other.revoke_devices(1, 0, &[]).unwrap()));
+        }
+        assert!(cache.get(&node.root.peer_id()).is_some());
+        assert_eq!(cache.len(), wire::MAX_CACHED_ROOTS);
+        drop(cache);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

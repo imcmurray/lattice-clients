@@ -27,9 +27,11 @@
 //! synchronous sections, never across `.await`), the listener reports the
 //! dialer's claimed device id for event attribution, and several inbound peers
 //! may be live at once (`MAX_LIVE_INBOUND`) instead of a single-chat gate.
+//! The revocation cache never evicts protected roots; mobile has no store of
+//! verified peers, so only our own root is protected today.
 #![cfg_attr(not(test), allow(dead_code))]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::net::Ipv4Addr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -67,7 +69,8 @@ pub(crate) const MAX_PREAMBLE_LEN: usize = 8 * 1024;
 pub(crate) const MAX_LISTENER_HELLO_LEN: usize = 60 * 1024;
 /// Max accepted auth bundle (bytes); checked before parsing.
 pub(crate) const MAX_AUTH_BUNDLE_LEN: usize = 60 * 1024;
-/// Bound on the in-memory revocation cache.
+/// Bound on the in-memory revocation cache. At the bound, a list for a new root
+/// evicts the least recently used unprotected root.
 pub(crate) const MAX_CACHED_ROOTS: usize = 256;
 /// Marker in wire-version errors; the dialer does not retry these.
 pub(crate) const VERSION_ERR_MARK: &str = "wire version";
@@ -270,39 +273,76 @@ pub(crate) struct KeptPeer {
 }
 
 /// Bounded per-root cache of the highest-seq verified revocation list
-/// (in memory only).
+/// (in memory only) with least-recently-used eviction. "Use" = `observe` or
+/// `touch`; reads do not count. Protected roots are never evicted.
 pub(crate) struct RevocationCache {
-    lists: HashMap<PeerId, RevocationList>,
+    /// Root -> (tick of last use, list).
+    lists: HashMap<PeerId, (u64, RevocationList)>,
+    /// Roots that are never evicted: our own and verified peers.
+    protected: HashSet<PeerId>,
+    tick: u64,
 }
 
 impl RevocationCache {
     pub(crate) fn new() -> Self {
         Self {
             lists: HashMap::new(),
+            protected: HashSet::new(),
+            tick: 0,
+        }
+    }
+
+    /// Never evict `root`. It need not be cached yet, and no slot is reserved.
+    pub(crate) fn protect(&mut self, root: PeerId) {
+        self.protected.insert(root);
+    }
+
+    /// Mark `root` as the most recently used; no-op if it is not cached.
+    pub(crate) fn touch(&mut self, root: &PeerId) {
+        if let Some((used, _)) = self.lists.get_mut(root) {
+            self.tick += 1;
+            *used = self.tick;
         }
     }
 
     pub(crate) fn get(&self, root: &PeerId) -> Option<&RevocationList> {
-        self.lists.get(root)
+        self.lists.get(root).map(|(_, l)| l)
     }
 
-    /// Store if no list for that root yet (and below `MAX_CACHED_ROOTS`) or if
-    /// `list` supersedes the cached one. Returns true iff stored. The caller
-    /// must only pass lists already verified under their root.
+    /// For a cached root, replace its list if `list` supersedes it. A new root
+    /// is stored, evicting the least recently used unprotected root when
+    /// `MAX_CACHED_ROOTS` are cached; if all of those are protected, nothing
+    /// changes. Returns true iff stored. The caller must only pass lists already
+    /// verified under their root.
     pub(crate) fn observe(&mut self, list: RevocationList) -> bool {
         let root = list.root().clone();
-        let store = match self.lists.get(&root) {
-            Some(cached) => list.supersedes(cached),
-            None => self.lists.len() < MAX_CACHED_ROOTS,
-        };
-        if store {
-            self.lists.insert(root, list);
+        if let Some((_, cached)) = self.lists.get_mut(&root) {
+            let newer = list.supersedes(cached);
+            if newer {
+                *cached = list;
+            }
+            self.touch(&root);
+            return newer;
         }
-        store
+        if self.lists.len() >= MAX_CACHED_ROOTS {
+            let oldest = self
+                .lists
+                .iter()
+                .filter(|(k, _)| !self.protected.contains(*k))
+                .min_by_key(|(_, (t, _))| *t)
+                .map(|(k, _)| k.clone());
+            match oldest {
+                Some(k) => self.lists.remove(&k),
+                None => return false,
+            };
+        }
+        self.tick += 1;
+        self.lists.insert(root, (self.tick, list));
+        true
     }
 
     pub(crate) fn revokes(&self, root: &PeerId, device: &PeerId) -> bool {
-        self.lists.get(root).is_some_and(|l| l.is_revoked(device))
+        self.get(root).is_some_and(|l| l.is_revoked(device))
     }
 
     pub(crate) fn len(&self) -> usize {
@@ -380,8 +420,10 @@ pub(crate) fn decode_auth_bundle(b: &[u8]) -> Result<AuthBundle> {
     })
 }
 
-/// Verify a peer's device → root → (not revoked) chain. On success the sent
-/// list is observed into `cache`.
+/// Verify a peer's device → root → (not revoked) chain. Once the certificate and
+/// any sent list have verified, the root is marked as used in `cache`. On
+/// success the sent list is observed into `cache`; a peer whose list cannot be
+/// stored because every cached root is protected is refused.
 pub(crate) fn verify_peer_chain(
     b: &AuthBundle,
     peer_device: &PublicIdentity,
@@ -417,13 +459,19 @@ pub(crate) fn verify_peer_chain(
             ));
         }
     }
+    cache.touch(&root_id);
     if cache.revokes(&root_id, &device_id) {
         return Err(Error::Verify(
             "peer chain: device is revoked by a cached list for its root".into(),
         ));
     }
     if let Some(l) = &b.revocation {
-        cache.observe(l.clone());
+        // `observe` is also false for a list no newer than the cached one.
+        if !cache.observe(l.clone()) && cache.get(&root_id).is_none() {
+            return Err(Error::Verify(
+                "peer chain: revocation list cannot be stored because the cache is full".into(),
+            ));
+        }
     }
     Ok(PeerAuth {
         root: b.root.clone(),
@@ -520,7 +568,8 @@ pub(crate) async fn accept_or_resume<C: Connection>(
     accept_or_resume_tracked(conn, me, sessions, binding, now, cache, claimed, &mut resumed).await
 }
 
-/// [`accept_or_resume`], also reporting whether the session was resumed.
+/// [`accept_or_resume`], also reporting whether the session was resumed. A
+/// successful resume marks the peer's root as used in `cache`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn accept_or_resume_tracked<C: Connection>(
     mut conn: C,
@@ -610,6 +659,8 @@ pub(crate) async fn accept_or_resume_tracked<C: Connection>(
                     .ok_or_else(|| Error::Verify("kept session vanished during resume".into()))?
             };
             *resumed = true;
+            // The sessions lock is released by now.
+            lock(cache).touch(&kept.auth.root.peer_id());
             return Ok((kept.auth, ConnectedSession::resume(conn, kept.session)));
         }
     }
@@ -2637,10 +2688,244 @@ mod tests {
             assert!(cc.observe(k.revoke_devices(1, 0, &[]).unwrap()));
         }
         let extra = Keypair::generate(CryptoSuite::Classical).unwrap();
-        assert!(!cc.observe(extra.revoke_devices(1, 0, &[]).unwrap()));
-        assert!(cc.get(&extra.peer_id()).is_none());
-        assert!(cc.observe(first.revoke_devices(2, 0, &[]).unwrap()));
+        assert!(cc.observe(extra.revoke_devices(1, 0, &[]).unwrap()));
+        assert!(cc.get(&first.peer_id()).is_none());
+        assert!(cc.observe(extra.revoke_devices(2, 0, &[]).unwrap()));
+        assert_eq!(cc.get(&extra.peer_id()).unwrap().seq(), 2);
         assert_eq!(cc.len(), MAX_CACHED_ROOTS);
+    }
+
+    fn classical() -> Keypair {
+        Keypair::generate(CryptoSuite::Classical).unwrap()
+    }
+
+    fn list_of(root: &Keypair, seq: u64) -> RevocationList {
+        root.revoke_devices(seq, 0, &[]).unwrap()
+    }
+
+    /// Observe lists for `n` new roots; returns the roots in insertion order.
+    fn fill(cc: &mut RevocationCache, n: usize) -> Vec<Keypair> {
+        (0..n)
+            .map(|_| {
+                let k = classical();
+                assert!(cc.observe(list_of(&k, 1)));
+                k
+            })
+            .collect()
+    }
+
+    fn cached(cc: &RevocationCache, k: &Keypair) -> bool {
+        cc.get(&k.peer_id()).is_some()
+    }
+
+    /// A full cache whose least recently used entry is `root`, at `seq`.
+    fn full_with_oldest(root: &Keypair, seq: u64) -> (RevocationCache, Vec<Keypair>) {
+        let mut cc = RevocationCache::new();
+        assert!(cc.observe(list_of(root, seq)));
+        let others = fill(&mut cc, MAX_CACHED_ROOTS - 1);
+        (cc, others)
+    }
+
+    /// A full cache with every root protected; `root` is one of them, at `seq`.
+    fn full_protected(root: &Keypair, seq: u64) -> (RevocationCache, Vec<Keypair>) {
+        let (mut cc, others) = full_with_oldest(root, seq);
+        cc.protect(root.peer_id());
+        for k in &others {
+            cc.protect(k.peer_id());
+        }
+        (cc, others)
+    }
+
+    /// Observe a new root and check that `kept` survives while `evicted` goes.
+    fn assert_next_eviction(cc: &mut RevocationCache, kept: &Keypair, evicted: &Keypair) {
+        let extra = classical();
+        assert!(cc.observe(list_of(&extra, 1)));
+        assert!(cached(cc, &extra));
+        assert!(cached(cc, kept));
+        assert!(!cached(cc, evicted));
+        assert_eq!(cc.len(), MAX_CACHED_ROOTS);
+    }
+
+    fn verify(c: &DeviceCreds, now: u64, cc: &mut RevocationCache) -> Result<PeerAuth> {
+        verify_peer_chain(&bundle_of(c), c.device.public(), now, cc)
+    }
+
+    #[test]
+    fn new_root_evicts_least_recently_used_when_full() {
+        let mut cc = RevocationCache::new();
+        let roots = fill(&mut cc, MAX_CACHED_ROOTS);
+        let extra = classical();
+        assert!(cc.observe(list_of(&extra, 1)));
+        assert!(cached(&cc, &extra));
+        assert!(!cached(&cc, &roots[0]));
+        assert!(roots[1..].iter().all(|k| cached(&cc, k)));
+        assert_eq!(cc.len(), MAX_CACHED_ROOTS);
+    }
+
+    #[test]
+    fn touch_refreshes_recency() {
+        let root = classical();
+        let (mut cc, others) = full_with_oldest(&root, 1);
+        cc.touch(&root.peer_id());
+        assert_next_eviction(&mut cc, &root, &others[0]);
+    }
+
+    #[test]
+    fn superseding_list_refreshes_recency_and_evicts_nothing() {
+        let root = classical();
+        let (mut cc, others) = full_with_oldest(&root, 1);
+        assert!(cc.observe(list_of(&root, 2)));
+        assert_eq!(cc.get(&root.peer_id()).unwrap().seq(), 2);
+        assert!(others.iter().all(|k| cached(&cc, k)));
+        assert_eq!(cc.len(), MAX_CACHED_ROOTS);
+        assert_next_eviction(&mut cc, &root, &others[0]);
+    }
+
+    #[test]
+    fn non_superseding_list_refreshes_recency() {
+        let root = classical();
+        let (mut cc, others) = full_with_oldest(&root, 1);
+        assert!(!cc.observe(list_of(&root, 1)));
+        assert_next_eviction(&mut cc, &root, &others[0]);
+    }
+
+    #[test]
+    fn protected_root_survives_eviction() {
+        for protect_first in [true, false] {
+            let root = classical();
+            let mut cc = RevocationCache::new();
+            if protect_first {
+                cc.protect(root.peer_id());
+            }
+            assert!(cc.observe(list_of(&root, 1)));
+            if !protect_first {
+                cc.protect(root.peer_id());
+            }
+            let others = fill(&mut cc, MAX_CACHED_ROOTS - 1);
+            assert_next_eviction(&mut cc, &root, &others[0]);
+        }
+    }
+
+    #[test]
+    fn full_protected_cache_stores_no_new_root() {
+        let root = classical();
+        let (mut cc, others) = full_protected(&root, 1);
+        let (extra, extra_protected) = (classical(), classical());
+        cc.protect(extra_protected.peer_id());
+        for k in [&extra, &extra_protected] {
+            assert!(!cc.observe(list_of(k, 1)));
+            assert!(!cached(&cc, k));
+        }
+        assert!(cached(&cc, &root));
+        assert!(others.iter().all(|k| cached(&cc, k)));
+        assert_eq!(cc.len(), MAX_CACHED_ROOTS);
+        assert!(cc.observe(list_of(&root, 2)));
+        assert_eq!(cc.get(&root.peer_id()).unwrap().seq(), 2);
+    }
+
+    #[test]
+    fn chain_refuses_list_that_cannot_be_stored() {
+        let root = classical();
+        let (mut cc, others) = full_protected(&root, 1);
+        let new_root = id();
+        let mut c = creds_with(&new_root, FAR);
+        c.revocation = Some(list_of(&new_root, 1));
+        match verify(&c, NOW, &mut cc) {
+            Err(Error::Verify(m)) => {
+                assert!(m.starts_with("peer chain: "), "{m}");
+                assert!(m.contains("cache is full"), "{m}");
+            }
+            other => panic!("expected a refusal, got {other:?}"),
+        }
+        assert!(cc.get(&new_root.peer_id()).is_none());
+        assert!(cached(&cc, &root));
+        assert!(others.iter().all(|k| cached(&cc, k)));
+        assert_eq!(cc.len(), MAX_CACHED_ROOTS);
+    }
+
+    #[test]
+    fn chain_accepts_bundles_needing_no_slot_when_all_protected() {
+        let root = id();
+        let (mut cc, _others) = full_protected(&root, 2);
+        assert!(verify(&creds(), NOW, &mut cc).is_ok(), "no list sent");
+        for seq in [2, 1] {
+            let mut c = creds_with(&root, FAR);
+            c.revocation = Some(list_of(&root, seq));
+            assert!(verify(&c, NOW, &mut cc).is_ok(), "seq {seq}");
+            assert_eq!(cc.get(&root.peer_id()).unwrap().seq(), 2);
+        }
+        assert_eq!(cc.len(), MAX_CACHED_ROOTS);
+    }
+
+    #[test]
+    fn chain_stores_list_for_new_root_when_full() {
+        let mut cc = RevocationCache::new();
+        let others = fill(&mut cc, MAX_CACHED_ROOTS);
+        let root = id();
+        let mut c = creds_with(&root, FAR);
+        c.revocation = Some(list_of(&root, 1));
+        assert!(verify(&c, NOW, &mut cc).is_ok());
+        assert!(cc.get(&root.peer_id()).is_some());
+        assert!(!cached(&cc, &others[0]));
+        assert_eq!(cc.len(), MAX_CACHED_ROOTS);
+    }
+
+    #[test]
+    fn chain_without_list_refreshes_recency() {
+        let root = id();
+        let (mut cc, others) = full_with_oldest(&root, 1);
+        assert!(verify(&creds_with(&root, FAR), NOW, &mut cc).is_ok());
+        let extra = classical();
+        assert!(cc.observe(list_of(&extra, 1)));
+        assert!(cc.get(&root.peer_id()).is_some());
+        assert!(!cached(&cc, &others[0]));
+    }
+
+    #[test]
+    fn invalid_bundle_does_not_refresh_recency() {
+        let root = id();
+        let (mut cc, others) = full_with_oldest(&root, 1);
+        let mut c = creds_with(&root, FAR);
+        // Expired certificate.
+        assert!(verify(&c, FAR + 1, &mut cc).is_err());
+        // List for another root.
+        c.revocation = Some(list_of(&id(), 1));
+        assert!(verify(&c, NOW, &mut cc).is_err());
+
+        let extra = classical();
+        assert!(cc.observe(list_of(&extra, 1)));
+        assert!(cc.get(&root.peer_id()).is_none());
+        assert!(cached(&cc, &others[0]));
+    }
+
+    #[tokio::test]
+    async fn listener_resume_refreshes_recency() {
+        let alice_root = id();
+        let alice = creds_with(&alice_root, FAR);
+        let bob = creds();
+        let (a, b) = session_pair(&alice, &bob);
+        let sessions = kept_map(&alice, kept(b, &alice));
+        let mut k = Some(kept(a, &bob));
+        let (full, others) = full_with_oldest(&alice_root, 1);
+        let (ca, cb) = (cache(), Mutex::new(full));
+        let (dial, listen) = pair().await;
+        let bd = bnd();
+        let mut claimed = None;
+        let mut resumed = false;
+        let (d, l) = tokio::join!(
+            dial_to(dial, &alice, &bob, &mut k, &bd, &ca),
+            negotiate_accept_tracked(
+                listen, &bob, &sessions, &bd, NOW, &cb, &mut claimed, MEDIUM, &mut resumed
+            )
+        );
+        assert!(d.is_ok() && l.is_ok());
+        assert!(resumed);
+
+        let mut cc = lock(&cb);
+        let extra = classical();
+        assert!(cc.observe(list_of(&extra, 1)));
+        assert!(cc.get(&alice_root.peer_id()).is_some());
+        assert!(!cached(&cc, &others[0]));
     }
 
     // ---- expiry policy ----
