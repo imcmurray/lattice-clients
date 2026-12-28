@@ -5,12 +5,27 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../peer_text.dart';
+import '../state/contacts_controller.dart';
 import '../state/dashboard_controller.dart';
 import '../theme.dart';
+import '../widgets/contact_dialogs.dart';
+import '../widgets/contacts_notice.dart';
 import '../widgets/lattice_mesh.dart';
 import '../widgets/peer_trust_card.dart';
 import '../widgets/ui.dart';
+import 'contacts_screen.dart';
 import 'scan_screen.dart';
+
+/// Labels up to this long fit beside the message field.
+const _shortLabelLength = 16;
+
+/// Whether the send bar, [width] wide inside its panel, is too narrow to put the
+/// recipient beside the message field.
+bool _sendBarNarrow(double width, double textScale) => width < 300 * textScale;
+
+/// How much the user has enlarged text.
+double _textScale(BuildContext context) => MediaQuery.textScalerOf(context).scale(14) / 14;
 
 class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key, required this.identity});
@@ -27,6 +42,13 @@ class DashboardScreen extends ConsumerWidget {
     final ctrl = ref.read(dashboardProvider.notifier);
     final peerId = identity.peerIdHex as String;
     final fingerprint = identity.fingerprint as String;
+    final contacts = ref.watch(contactsProvider);
+    final labels = {
+      for (final p in state.peers) p: peerLabel(p, state.trust[p]?.trust),
+    };
+    final textScale = _textScale(context);
+    // A long name makes the send bar taller.
+    final longLabel = labels.values.any((l) => l.length > _shortLabelLength);
 
     return Scaffold(
       body: LatticeMesh(
@@ -38,59 +60,99 @@ class DashboardScreen extends ConsumerWidget {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 760),
                 child: LayoutBuilder(
-                  builder: (context, constraints) => Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // Identity, connect and per-peer trust: scrolls (with a
-                      // visible scrollbar) when it doesn't fit, so the console
-                      // and send bar always keep their space.
-                      ConstrainedBox(
-                        constraints: BoxConstraints(maxHeight: constraints.maxHeight * 0.55),
-                        child: _TopSection(
+                  builder: (context, constraints) {
+                    // Too low for the three parts: the page scrolls as a whole.
+                    // Both cases build the same widget tree, so that fields keep
+                    // their focus when the keyboard changes the height.
+                    // A stacked send bar is taller, and leaves less for the console.
+                    // 30: the padding and border of the send bar's panel.
+                    final narrow = _sendBarNarrow(constraints.maxWidth - 30, textScale);
+                    final minHeight =
+                        longLabel ? (narrow ? 680 : 600) : (narrow ? 560 : 520);
+                    final compact = constraints.maxHeight < minHeight * textScale;
+                    return SingleChildScrollView(
+                      child: SizedBox(
+                        height: compact ? null : constraints.maxHeight,
+                        child: Column(
+                          mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            _IdentityHeader(
-                              fingerprint: fingerprint,
-                              peerId: peerId,
-                              listening: state.listening,
-                              onToggle: ctrl.toggleListen,
-                              onShowTicket: () => _showTicket(context, ctrl, state.ticket),
+                            // Identity, connect and per-peer trust: scrolls (with a
+                            // visible scrollbar) when it doesn't fit, so the console
+                            // and send bar always keep their space.
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                  maxHeight: compact
+                                      ? double.infinity
+                                      : constraints.maxHeight * 0.55),
+                              child: _TopSection(
+                                children: [
+                                  const ContactsNotice(),
+                                  _IdentityHeader(
+                                    fingerprint: fingerprint,
+                                    peerId: peerId,
+                                    listening: state.listening,
+                                    onToggle: ctrl.toggleListen,
+                                    onShowTicket: () =>
+                                        _showTicket(context, ctrl, state.ticket),
+                                    onShowContacts: () => Navigator.of(context).push<void>(
+                                      MaterialPageRoute(
+                                          builder: (_) => const ContactsScreen()),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  _ConnectBar(
+                                    onConnect: ctrl.connect,
+                                    onScan: _scanSupported
+                                        ? () async {
+                                            final t =
+                                                await Navigator.of(context).push<String>(
+                                              MaterialPageRoute(
+                                                  builder: (_) => const ScanScreen()),
+                                            );
+                                            if (t != null) ctrl.connect(t);
+                                          }
+                                        : null,
+                                  ),
+                                  if (state.peers.isNotEmpty) ...[
+                                    const SizedBox(height: 12),
+                                    _LinksBar(labels: labels, links: state.links),
+                                  ],
+                                  for (final p in state.peers)
+                                    if (state.trust[p] case final trust?) ...[
+                                      const SizedBox(height: 12),
+                                      PeerTrustCard(
+                                        peerIdHex: p,
+                                        rootFingerprint: trust.rootFingerprint,
+                                        safetyNumber: trust.safetyNumber,
+                                        trust: trust.trust,
+                                        hasContacts: contacts.contacts.isNotEmpty,
+                                        onMarkVerified: contacts.error == null
+                                            ? () => showMarkVerifiedDialog(context,
+                                                peer: trust)
+                                            : null,
+                                      ),
+                                    ],
+                                ],
+                              ),
                             ),
                             const SizedBox(height: 12),
-                            _ConnectBar(
-                              onConnect: ctrl.connect,
-                              onScan: _scanSupported
-                                  ? () async {
-                                      final t = await Navigator.of(context).push<String>(
-                                        MaterialPageRoute(builder: (_) => const ScanScreen()),
-                                      );
-                                      if (t != null) ctrl.connect(t);
-                                    }
-                                  : null,
+                            Flexible(
+                              fit: compact ? FlexFit.loose : FlexFit.tight,
+                              child: SizedBox(
+                                height: compact ? 200 * textScale : null,
+                                child: _Console(log: state.log, onClear: ctrl.clearLog),
+                              ),
                             ),
                             if (state.peers.isNotEmpty) ...[
                               const SizedBox(height: 12),
-                              _LinksBar(peers: state.peers, links: state.links),
+                              _SendBar(labels: labels, onSend: ctrl.send),
                             ],
-                            for (final p in state.peers)
-                              if (state.trust[p] case final trust?) ...[
-                                const SizedBox(height: 12),
-                                PeerTrustCard(
-                                  peerIdHex: p,
-                                  rootFingerprint: trust.rootFingerprint,
-                                  safetyNumber: trust.safetyNumber,
-                                ),
-                              ],
                           ],
                         ),
                       ),
-                      const SizedBox(height: 12),
-                      Expanded(child: _Console(log: state.log, onClear: ctrl.clearLog)),
-                      if (state.peers.isNotEmpty) ...[
-                        const SizedBox(height: 12),
-                        _SendBar(peers: state.peers, onSend: ctrl.send),
-                      ],
-                    ],
-                  ),
+                    );
+                  },
                 ),
               ),
             ),
@@ -153,6 +215,7 @@ class _IdentityHeader extends StatelessWidget {
     required this.listening,
     required this.onToggle,
     required this.onShowTicket,
+    required this.onShowContacts,
   });
 
   final String fingerprint;
@@ -160,6 +223,7 @@ class _IdentityHeader extends StatelessWidget {
   final bool listening;
   final VoidCallback onToggle;
   final VoidCallback onShowTicket;
+  final VoidCallback onShowContacts;
 
   @override
   Widget build(BuildContext context) {
@@ -167,14 +231,28 @@ class _IdentityHeader extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Image.asset('assets/icon/mark.png', width: 22, height: 22),
-              const SizedBox(width: 8),
-              Text('Lattice Node', style: Theme.of(context).textTheme.titleMedium),
-              const Spacer(),
-              PowerToggle(on: listening, busy: false, onChanged: onToggle),
-            ],
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Image.asset('assets/icon/mark.png', width: 22, height: 22),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text('Lattice Node',
+                          style: Theme.of(context).textTheme.titleMedium),
+                    ),
+                  ],
+                ),
+                PowerToggle(on: listening, busy: false, onChanged: onToggle),
+              ],
+            ),
           ),
           const SizedBox(height: 16),
           const SectionLabel('Fingerprint', color: Lx.violet),
@@ -194,14 +272,21 @@ class _IdentityHeader extends StatelessWidget {
             toast: 'PeerId copied',
           ),
           const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: OutlinedButton.icon(
-              onPressed: onShowTicket,
-              icon: const Icon(Icons.ios_share_rounded, size: 18),
-              label: Text(listening ? 'Share connect ticket' : 'Go online to share a ticket',
-                  overflow: TextOverflow.ellipsis),
-            ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: onShowTicket,
+                icon: const Icon(Icons.ios_share_rounded, size: 18),
+                label: Text(listening ? 'Share connect ticket' : 'Go online to share a ticket'),
+              ),
+              OutlinedButton.icon(
+                onPressed: onShowContacts,
+                icon: const Icon(Icons.people_alt_rounded, size: 18),
+                label: const Text('Contacts'),
+              ),
+            ],
           ),
         ],
       ),
@@ -238,35 +323,48 @@ class _ConnectBarState extends State<_ConnectBar> {
 
   @override
   Widget build(BuildContext context) {
+    final field = TextField(
+      controller: _ctrl,
+      style: mono(size: 12),
+      onSubmitted: (_) => _submit(),
+      decoration: const InputDecoration(
+        isDense: true,
+        border: InputBorder.none,
+        // A widget, not hintText, which is cut off at one line.
+        hint: Text('Paste a peer ticket to connect…', style: TextStyle(color: Lx.muted)),
+      ),
+    );
+    final actions = [
+      IconButton(
+        tooltip: 'Paste',
+        onPressed: _paste,
+        icon: const Icon(Icons.content_paste_rounded, color: Lx.muted, size: 18),
+      ),
+      if (widget.onScan != null)
+        IconButton(
+          tooltip: 'Scan QR',
+          onPressed: widget.onScan,
+          icon: const Icon(Icons.qr_code_scanner_rounded, color: Lx.teal, size: 20),
+        ),
+      FilledButton(onPressed: _submit, child: const Text('Connect')),
+    ];
     return Panel(
       padding: const EdgeInsets.all(14),
-      child: Row(
-        children: [
-          Expanded(
-            child: TextField(
-              controller: _ctrl,
-              style: mono(size: 12),
-              onSubmitted: (_) => _submit(),
-              decoration: const InputDecoration(
-                isDense: true,
-                border: InputBorder.none,
-                hintText: 'Paste a peer ticket to connect…',
-              ),
-            ),
-          ),
-          IconButton(
-            tooltip: 'Paste',
-            onPressed: _paste,
-            icon: const Icon(Icons.content_paste_rounded, color: Lx.muted, size: 18),
-          ),
-          if (widget.onScan != null)
-            IconButton(
-              tooltip: 'Scan QR',
-              onPressed: widget.onScan,
-              icon: const Icon(Icons.qr_code_scanner_rounded, color: Lx.teal, size: 20),
-            ),
-          FilledButton(onPressed: _submit, child: const Text('Connect')),
-        ],
+      child: LayoutBuilder(
+        builder: (context, constraints) =>
+            constraints.maxWidth < 300 * _textScale(context)
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      field,
+                      Wrap(
+                        alignment: WrapAlignment.end,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: actions,
+                      ),
+                    ],
+                  )
+                : Row(children: [Expanded(child: field), ...actions]),
       ),
     );
   }
@@ -275,8 +373,10 @@ class _ConnectBarState extends State<_ConnectBar> {
 /// Per-peer link health: a chip per connected peer showing direct-vs-relay
 /// (teal vs amber) and the live RTT.
 class _LinksBar extends StatelessWidget {
-  const _LinksBar({required this.peers, required this.links});
-  final Set<String> peers;
+  const _LinksBar({required this.labels, required this.links});
+
+  /// The label of each connected peer, by DEVICE PeerId hex.
+  final Map<String, String> labels;
   final Map<String, PeerLink> links;
 
   @override
@@ -286,12 +386,12 @@ class _LinksBar extends StatelessWidget {
       child: Wrap(
         spacing: 8,
         runSpacing: 8,
-        children: [for (final p in peers) _chip(p, links[p])],
+        children: [for (final e in labels.entries) _chip(e.value, links[e.key])],
       ),
     );
   }
 
-  Widget _chip(String peer, PeerLink? link) {
+  Widget _chip(String label, PeerLink? link) {
     final direct = link?.direct ?? false;
     final color = link == null ? Lx.muted : (direct ? Lx.teal : Lx.amber);
     final kind = link == null ? 'connecting' : (direct ? 'direct' : 'relay');
@@ -311,13 +411,17 @@ class _LinksBar extends StatelessWidget {
             decoration: BoxDecoration(color: color, shape: BoxShape.circle),
           ),
           const SizedBox(width: 8),
-          Text('${peer.substring(0, 8)}…', style: mono(size: 11, color: Lx.text)),
-          const SizedBox(width: 8),
-          Text(kind, style: mono(size: 11, color: color)),
-          if (link?.rttMs != null) ...[
-            const SizedBox(width: 6),
-            Text('· ${link!.rttMs}ms', style: mono(size: 11, color: Lx.muted)),
-          ],
+          Flexible(
+            child: Wrap(
+              spacing: 8,
+              children: [
+                Text(label, style: mono(size: 11, color: Lx.text)),
+                Text(kind, style: mono(size: 11, color: color)),
+                if (link?.rttMs != null)
+                  Text('· ${link!.rttMs}ms', style: mono(size: 11, color: Lx.muted)),
+              ],
+            ),
+          ),
         ],
       ),
     );
@@ -332,6 +436,42 @@ class _Console extends StatelessWidget {
   String _ts(DateTime t) =>
       '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}:${t.second.toString().padLeft(2, '0')}';
 
+  Widget _line(LogLine line, bool stacked) {
+    final time = Text(_ts(line.at), style: mono(size: 11, color: Lx.muted));
+    // Every line keeps this place, apart from the text a peer can choose.
+    final mark = SizedBox(
+      width: 14,
+      child: line.verified
+          ? const Icon(Icons.verified_rounded,
+              size: 14, color: Lx.teal, semanticLabel: 'Verified')
+          : null,
+    );
+    final text = Text(line.text, style: mono(size: 12.5, color: line.color));
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: stacked
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(spacing: 8, children: [time, mark]),
+                // Indented, so that line breaks in a message cannot pass for a
+                // new entry.
+                Padding(padding: const EdgeInsets.only(left: 16), child: text),
+              ],
+            )
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                time,
+                const SizedBox(width: 8),
+                mark,
+                const SizedBox(width: 8),
+                Expanded(child: text),
+              ],
+            ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Panel(
@@ -339,14 +479,19 @@ class _Console extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: 8,
             children: [
               const SectionLabel('Event console'),
-              const Spacer(),
               if (log.isNotEmpty)
-                InkWell(
-                  onTap: onClear,
-                  child: Text('clear', style: mono(size: 11, color: Lx.muted)),
+                Semantics(
+                  container: true,
+                  button: true,
+                  child: InkWell(
+                    onTap: onClear,
+                    child: Text('clear', style: mono(size: 11, color: Lx.muted)),
+                  ),
                 ),
             ],
           ),
@@ -355,27 +500,20 @@ class _Console extends StatelessWidget {
           Expanded(
             child: log.isEmpty
                 ? Center(
-                    child: Text('No activity yet — go online to start.',
-                        style: mono(size: 12, color: Lx.muted)))
-                : ListView.builder(
-                    reverse: true,
-                    padding: const EdgeInsets.only(top: 10),
-                    itemCount: log.length,
-                    itemBuilder: (_, i) {
-                      final line = log[log.length - 1 - i];
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 3),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(_ts(line.at), style: mono(size: 11, color: Lx.muted)),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(line.text,
-                                  style: mono(size: 12.5, color: line.color)),
-                            ),
-                          ],
-                        ),
+                    child: SingleChildScrollView(
+                      child: Text('No activity yet — go online to start.',
+                          style: mono(size: 12, color: Lx.muted)),
+                    ),
+                  )
+                : LayoutBuilder(
+                    builder: (context, constraints) {
+                      // Narrow or large text: the text goes under the time.
+                      final stacked = constraints.maxWidth < 260 * _textScale(context);
+                      return ListView.builder(
+                        reverse: true,
+                        padding: const EdgeInsets.only(top: 10),
+                        itemCount: log.length,
+                        itemBuilder: (_, i) => _line(log[log.length - 1 - i], stacked),
                       );
                     },
                   ),
@@ -387,8 +525,10 @@ class _Console extends StatelessWidget {
 }
 
 class _SendBar extends StatefulWidget {
-  const _SendBar({required this.peers, required this.onSend});
-  final Set<String> peers;
+  const _SendBar({required this.labels, required this.onSend});
+
+  /// The label of each connected peer, by DEVICE PeerId hex.
+  final Map<String, String> labels;
   final Future<void> Function(String peer, String body) onSend;
   @override
   State<_SendBar> createState() => _SendBarState();
@@ -406,43 +546,70 @@ class _SendBarState extends State<_SendBar> {
 
   @override
   Widget build(BuildContext context) {
-    final peers = widget.peers.toList();
+    final peers = widget.labels.keys.toList();
     _peer ??= peers.first;
     if (!peers.contains(_peer)) _peer = peers.first;
 
-    return Panel(
-      padding: const EdgeInsets.all(14),
-      child: Row(
-        children: [
-          DropdownButton<String>(
-            value: _peer,
-            dropdownColor: Lx.raisedHi,
-            underline: const SizedBox.shrink(),
-            style: mono(size: 12),
-            items: [
-              for (final p in peers)
-                DropdownMenuItem(value: p, child: Text('${p.substring(0, 8)}…')),
-            ],
-            onChanged: (v) => setState(() => _peer = v),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: TextField(
-              controller: _ctrl,
-              style: mono(size: 12),
-              onSubmitted: (_) => _send(),
-              decoration: const InputDecoration(
-                isDense: true,
-                border: InputBorder.none,
-                hintText: 'Encrypted message…',
-              ),
+    final recipient = DropdownButton<String>(
+      value: _peer,
+      isExpanded: true,
+      itemHeight: null,
+      dropdownColor: Lx.raisedHi,
+      underline: const SizedBox.shrink(),
+      style: mono(size: 12),
+      items: [
+        for (final p in peers)
+          DropdownMenuItem(
+            value: p,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Text(widget.labels[p]!),
             ),
           ),
-          IconButton(
-            onPressed: _send,
-            icon: const Icon(Icons.send_rounded, color: Lx.teal, size: 20),
+      ],
+      onChanged: (v) => setState(() => _peer = v),
+    );
+    final message = Row(
+      children: [
+        Expanded(
+          child: TextField(
+            controller: _ctrl,
+            style: mono(size: 12),
+            onSubmitted: (_) => _send(),
+            decoration: const InputDecoration(
+              isDense: true,
+              border: InputBorder.none,
+              hint: Text('Encrypted message…', style: TextStyle(color: Lx.muted)),
+            ),
           ),
-        ],
+        ),
+        IconButton(
+          tooltip: 'Send',
+          onPressed: _send,
+          icon: const Icon(Icons.send_rounded, color: Lx.teal, size: 20),
+        ),
+      ],
+    );
+    final longLabel = widget.labels.values.any((l) => l.length > _shortLabelLength);
+
+    return Panel(
+      padding: const EdgeInsets.all(14),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final scale = _textScale(context);
+          return longLabel || _sendBarNarrow(constraints.maxWidth, scale)
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [recipient, message],
+                )
+              : Row(
+                  children: [
+                    SizedBox(width: 140 * scale, child: recipient),
+                    const SizedBox(width: 8),
+                    Expanded(child: message),
+                  ],
+                );
+        },
       ),
     );
   }

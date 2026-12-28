@@ -9,6 +9,57 @@ const String kUnverifiedPeer = 'Unverified — compare the safety number out of 
 /// The core of the wire-version-mismatch text.
 const String kVersionMismatch = 'The peer runs an incompatible Lattice version';
 
+const String kNotAContact = 'Not one of your verified contacts';
+const String kOwnDevice = 'Your own device';
+const String kContactsHelp =
+    'Only the verified mark tells you who you are talking to. '
+    'A name in a message proves nothing: anyone can type any name.';
+
+/// The warning for a contact's device that now uses a different key.
+String keyChangedText(String name) =>
+    'This device was verified as $name, but now uses a different key. Do not '
+    'trust it until you have compared the safety number with $name in person '
+    'or by phone.';
+
+/// The contact's name for a verified peer, else the short id.
+String peerLabel(String peerIdHex, TrustState? trust) => switch (trust) {
+      TrustState_Verified(:final name) => name,
+      _ => shortPeerId(peerIdHex),
+    };
+
+/// One or a few words for a trust state.
+String trustWord(TrustState trust) => switch (trust) {
+      TrustState_Verified() => 'verified',
+      TrustState_Own() => 'your own device',
+      TrustState_Unverified() => 'unverified',
+      TrustState_KeyChanged() => 'key changed, do not trust',
+    };
+
+/// Local date as YYYY-MM-DD; 'unknown' if outside DateTime's range or negative.
+String verifiedDate(int unixSeconds) {
+  // DateTime covers 8.64e15 milliseconds on either side of the epoch.
+  if (unixSeconds < 0 || unixSeconds > 8640000000000) return 'unknown';
+  try {
+    final d = DateTime.fromMillisecondsSinceEpoch(unixSeconds * 1000);
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${d.year.toString().padLeft(4, '0')}-${two(d.month)}-${two(d.day)}';
+  } on ArgumentError {
+    // The local offset can push the last instants out of range.
+    return 'unknown';
+  }
+}
+
+/// A readable sentence for a refused or failed contacts operation.
+String contactErrorText(Object error) => switch (error) {
+      ContactError_NameTaken() => 'Another contact already has this name.',
+      ContactError_NotAuthenticated() =>
+        'This peer has not connected since the app started. Connect again, '
+            'then compare the safety number.',
+      ContactError_NotLoaded() => 'The contacts are not loaded.',
+      ContactError_Other(:final message) => message,
+      _ => '$error',
+    };
+
 /// A short, readable form of a hex peer id: the first 8 hex chars plus "…".
 String shortPeerId(String hex) => hex.length <= 12 ? hex : '${hex.substring(0, 8)}…';
 

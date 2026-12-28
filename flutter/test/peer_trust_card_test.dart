@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lattice_node/src/peer_text.dart';
+import 'package:lattice_node/src/rust/api/node.dart';
+import 'package:lattice_node/src/theme.dart';
 import 'package:lattice_node/src/widgets/peer_trust_card.dart';
 
 // 10 groups of 4 hex.
@@ -11,21 +13,26 @@ const _safety =
     '12345 67890 11223 34455 66778 89900 13579 24680 97531 86420 11111 22222';
 const _peer = 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789';
 
-Future<void> _pump(WidgetTester tester, Size size) async {
+Future<void> _pump(
+  WidgetTester tester,
+  Size size, {
+  TrustState trust = const TrustState.unverified(),
+}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
   await tester.pumpWidget(
-    const MaterialApp(
+    MaterialApp(
       home: Scaffold(
         body: SingleChildScrollView(
           child: Padding(
-            padding: EdgeInsets.all(16),
+            padding: const EdgeInsets.all(16),
             child: PeerTrustCard(
               peerIdHex: _peer,
               rootFingerprint: _fingerprint,
               safetyNumber: _safety,
+              trust: trust,
             ),
           ),
         ),
@@ -78,12 +85,105 @@ void main() {
     });
   }
 
-  testWidgets('PeerTrustCard has no "mark verified" action', (tester) async {
+  testWidgets('every state shows device id, fingerprint and safety number',
+      (tester) async {
+    for (final trust in const [
+      TrustState.verified(name: 'Alice'),
+      TrustState.own(),
+      TrustState.unverified(),
+      TrustState.keyChanged(name: 'Alice'),
+    ]) {
+      await _pump(tester, const Size(375, 640), trust: trust);
+      expect(find.textContaining('abcdef01…'), findsOneWidget, reason: '$trust');
+      expect(find.text(_fingerprint), findsOneWidget, reason: '$trust');
+      expect(find.text(_safety), findsOneWidget, reason: '$trust');
+    }
+  });
+
+  testWidgets('the button calls back, and hasContacts adds a line',
+      (tester) async {
+    var taps = 0;
+    Future<void> pump({required bool has, VoidCallback? onMark}) =>
+        tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: PeerTrustCard(
+                peerIdHex: _peer,
+                rootFingerprint: _fingerprint,
+                safetyNumber: _safety,
+                trust: const TrustState.unverified(),
+                hasContacts: has,
+                onMarkVerified: onMark,
+              ),
+            ),
+          ),
+        ));
+
+    await pump(has: true, onMark: () => taps++);
+    expect(find.text(kNotAContact), findsOneWidget);
+    await tester.tap(find.byType(FilledButton));
+    expect(taps, 1);
+
+    await pump(has: false);
+    expect(find.text(kNotAContact), findsNothing);
+    expect(tester.widget<FilledButton>(find.byType(FilledButton)).enabled, isFalse);
+  });
+
+  testWidgets('the key-changed warning and border use the danger colour',
+      (tester) async {
+    await _pump(tester, const Size(375, 640),
+        trust: const TrustState.keyChanged(name: 'Alice'));
+    expect(tester.widget<Text>(find.text(keyChangedText('Alice'))).style!.color,
+        Lx.danger);
+    expect(tester.widget<Icon>(find.byIcon(Icons.warning_amber_rounded)).color,
+        Lx.danger);
+    final box = tester
+        .widget<Container>(find
+            .descendant(
+                of: find.byType(PeerTrustCard), matching: find.byType(Container))
+            .first)
+        .decoration! as BoxDecoration;
+    expect((box.border! as Border).top.color, Lx.danger);
+    expect(find.byWidgetPredicate((w) => w is ButtonStyleButton), findsNothing);
+    expect(find.bySemanticsLabel('Verified'), findsNothing);
+  });
+
+  testWidgets('a verified card says Verified', (tester) async {
+    await _pump(tester, const Size(375, 640),
+        trust: const TrustState.verified(name: 'Alice'));
+    expect(find.text('Verified'), findsOneWidget);
+    expect(find.byIcon(Icons.verified_rounded), findsOneWidget);
+  });
+
+  testWidgets('an unverified card offers "Mark as verified"', (tester) async {
     await _pump(tester, const Size(375, 640));
-    expect(find.byType(ElevatedButton), findsNothing);
-    expect(find.byType(TextButton), findsNothing);
-    expect(find.byType(OutlinedButton), findsNothing);
+    expect(find.text(kUnverifiedPeer), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Mark as verified'), findsOneWidget);
+    expect(find.text(kNotAContact), findsNothing);
+  });
+
+  testWidgets('a verified card shows the name and mark, without a button', (tester) async {
+    await _pump(tester, const Size(375, 640),
+        trust: const TrustState.verified(name: 'Alice'));
+    expect(find.text('Alice'), findsOneWidget);
+    expect(find.bySemanticsLabel('Verified'), findsWidgets);
+    expect(find.text(kUnverifiedPeer), findsNothing);
     expect(find.byType(FilledButton), findsNothing);
-    expect(find.textContaining(RegExp('mark verified', caseSensitive: false)), findsNothing);
+  });
+
+  testWidgets('an own card says so, without a button or mark', (tester) async {
+    await _pump(tester, const Size(375, 640), trust: const TrustState.own());
+    expect(find.text(kOwnDevice), findsOneWidget);
+    expect(find.byIcon(Icons.verified_rounded), findsNothing);
+    expect(find.byType(FilledButton), findsNothing);
+  });
+
+  testWidgets('a key-changed card warns, without a button or mark', (tester) async {
+    await _pump(tester, const Size(375, 640),
+        trust: const TrustState.keyChanged(name: 'Alice'));
+    expect(find.text(keyChangedText('Alice')), findsOneWidget);
+    expect(find.text('Alice'), findsNothing);
+    expect(find.byIcon(Icons.verified_rounded), findsNothing);
+    expect(find.byType(FilledButton), findsNothing);
   });
 }
