@@ -59,6 +59,24 @@ class PeerTrust {
       );
 }
 
+/// A ticket whose root is not a contact, to ask the user about before dialing.
+class TicketQuestion {
+  const TicketQuestion({
+    required this.ticket,
+    required this.fingerprint,
+    required this.contacts,
+  });
+
+  /// Trimmed, as given to the node.
+  final String ticket;
+
+  /// Of the root the ticket names.
+  final String fingerprint;
+
+  /// Never empty.
+  final List<ContactInfo> contacts;
+}
+
 /// Posts a notification while the app is in the background.
 final notifyProvider = Provider<void Function(String title, String body)>(
     (_) => NotificationService.notifyBackground);
@@ -264,10 +282,41 @@ class DashboardController extends Notifier<DashboardState> {
     }
   }
 
-  void connect(String ticket) {
+  /// Dials [ticket], or returns the question to ask first. A returned question
+  /// means that nothing was dialed and the node did not go online.
+  TicketQuestion? connect(String ticket) {
     final node = _node;
     final t = ticket.trim();
-    if (node == null || t.isEmpty) return;
+    if (node == null || t.isEmpty) return null;
+    final TicketOwner owner;
+    try {
+      owner = node.ticketOwner(ticket: t);
+    } catch (e) {
+      _log(LogKind.error, failureText(LatticeEvent.badTicket(message: '$e'))!);
+      return null;
+    }
+    switch (owner) {
+      case TicketOwner_Own():
+        break;
+      case TicketOwner_Contact(:final name):
+        _log(LogKind.info, ticketFromText(name));
+      case TicketOwner_Other(:final fingerprint):
+        final contacts = ref.read(contactsProvider).contacts;
+        if (contacts.isNotEmpty) {
+          return TicketQuestion(ticket: t, fingerprint: fingerprint, contacts: contacts);
+        }
+    }
+    _dial(node, t);
+    return null;
+  }
+
+  /// Dials the ticket of [question].
+  void dial(TicketQuestion question) {
+    final node = _node;
+    if (node != null) _dial(node, question.ticket);
+  }
+
+  void _dial(Node node, String ticket) {
     // Go online when we dial: a listening node makes iroh actively maintain its
     // relay link (to stay reachable), which keeps the connection warm in the
     // background — the difference between a dialer-only node (relay idles out,
@@ -277,7 +326,7 @@ class DashboardController extends Notifier<DashboardState> {
       node.startListening();
     }
     _log(LogKind.info, 'Dialing peer…');
-    node.connect(ticket: t);
+    node.connect(ticket: ticket);
   }
 
   Future<void> send(String peerIdHex, String body) async {

@@ -14,6 +14,18 @@ const String kOwnDevice = 'Your own device';
 const String kContactsHelp =
     'Only the verified mark tells you who you are talking to. '
     'A name in a message proves nothing: anyone can type any name.';
+const String kTicketQuestion =
+    'This ticket is not from any of your verified contacts. Who gave it to you?';
+const String kSomeoneNew = 'Someone new';
+const String kOtherKeyHelp =
+    'They may have a new phone, or someone else made this ticket. '
+    'Ask them in person or by phone.';
+
+/// The answer for a ticket that a contact is said to have given.
+String otherKeyText(String name) => 'This is not the key you verified for $name';
+
+/// The console line for a dialed ticket that names a contact's root.
+String ticketFromText(String name) => 'Ticket from $name';
 
 /// The warning for a contact's device that now uses a different key.
 String keyChangedText(String name) =>

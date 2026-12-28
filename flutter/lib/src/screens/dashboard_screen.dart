@@ -13,9 +13,16 @@ import '../widgets/contact_dialogs.dart';
 import '../widgets/contacts_notice.dart';
 import '../widgets/lattice_mesh.dart';
 import '../widgets/peer_trust_card.dart';
+import '../widgets/ticket_question_sheet.dart';
 import '../widgets/ui.dart';
 import 'contacts_screen.dart';
 import 'scan_screen.dart';
+
+/// Opens the QR scanner; completes with the ticket, or null.
+final scanTicketProvider = Provider<Future<String?> Function(BuildContext context)>(
+    (_) => (context) => Navigator.of(context).push<String>(
+          MaterialPageRoute(builder: (_) => const ScanScreen()),
+        ));
 
 /// Labels up to this long fit beside the message field.
 const _shortLabelLength = 16;
@@ -102,15 +109,14 @@ class DashboardScreen extends ConsumerWidget {
                                   ),
                                   const SizedBox(height: 12),
                                   _ConnectBar(
-                                    onConnect: ctrl.connect,
+                                    onConnect: (t) => _connect(context, ctrl, t),
                                     onScan: _scanSupported
                                         ? () async {
                                             final t =
-                                                await Navigator.of(context).push<String>(
-                                              MaterialPageRoute(
-                                                  builder: (_) => const ScanScreen()),
-                                            );
-                                            if (t != null) ctrl.connect(t);
+                                                await ref.read(scanTicketProvider)(context);
+                                            if (t != null && context.mounted) {
+                                              await _connect(context, ctrl, t);
+                                            }
                                           }
                                         : null,
                                   ),
@@ -160,6 +166,14 @@ class DashboardScreen extends ConsumerWidget {
         ),
       ),
     );
+  }
+
+  /// Dials [ticket], after asking about it if the controller says so.
+  Future<void> _connect(
+      BuildContext context, DashboardController ctrl, String ticket) async {
+    final question = ctrl.connect(ticket);
+    if (question == null) return;
+    if (await showTicketQuestionSheet(context, question)) ctrl.dial(question);
   }
 
   Future<void> _showTicket(

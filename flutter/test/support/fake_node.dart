@@ -62,6 +62,35 @@ class FakeNode extends Fake implements Node {
   /// While set, contact-changing calls wait for it.
   Completer<void>? hold;
 
+  /// Ticket calls in order: `owner|ticket`, `listen`, `connect|ticket`.
+  final List<String> dialCalls = <String>[];
+
+  /// What `ticketOwner` returns, unless [ownerThrows] is set.
+  TicketOwner owner = const TicketOwner.other(fingerprint: fpB);
+  Object? ownerThrows;
+
+  /// Runs on each entry added to [dialCalls].
+  void Function(String call)? onDialCall;
+
+  void _record(String call) {
+    dialCalls.add(call);
+    onDialCall?.call(call);
+  }
+
+  @override
+  TicketOwner ticketOwner({required String ticket}) {
+    _record('owner|$ticket');
+    final error = ownerThrows;
+    if (error != null) throw error;
+    return owner;
+  }
+
+  @override
+  void startListening() => _record('listen');
+
+  @override
+  void connect({required String ticket}) => _record('connect|$ticket');
+
   @override
   Stream<LatticeEvent> events() {
     subscriptions++;
@@ -131,6 +160,9 @@ class FakeAppController extends AppController {
 
   @override
   AppStage build() => stage;
+
+  /// Takes the node away.
+  void lock() => state = const StageLocked(biometric: false);
 }
 
 const IdentitySummary identity = IdentitySummary(
@@ -192,6 +224,7 @@ Future<Harness> pumpApp(
   Widget? home,
   Size size = const Size(1280, 900),
   double textScale = 1,
+  Future<String?> Function(BuildContext context)? scan,
 }) async {
   usePlatformFonts = true;
   addTearDown(() => usePlatformFonts = false);
@@ -210,6 +243,7 @@ Future<Harness> pumpApp(
         notifyProvider.overrideWithValue(
             (title, body) => harness.notes.add((title, body))),
         maxMessageBytesProvider.overrideWithValue(1000),
+        if (scan != null) scanTicketProvider.overrideWithValue(scan),
       ],
       child: MaterialApp(
         theme: latticeTheme(),
