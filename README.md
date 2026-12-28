@@ -62,7 +62,7 @@ A polished developer/operator harness that exercises every seam of the framework
   iroh path.
 - **Verified contacts** — after comparing the safety number, mark a peer as
   verified; it then shows by name, and a Contacts screen lists, renames and
-  removes contacts.
+  removes contacts. Before dialing a ticket, the app checks whose it is.
 
 ## Requirements
 
