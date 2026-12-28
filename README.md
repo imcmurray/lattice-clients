@@ -102,6 +102,9 @@ See [`docs/m2-testing.md`](docs/m2-testing.md) for the two-node test procedure.
   root for 30 days and renewed on open within 7 days of expiry. Compare the peer's
   **root fingerprint** or the **safety number** out of band; peers show as
   unverified until you compare and mark them as verified.
+- **Android backup:** Android does not back up the app's data or move it to a new
+  phone; the recovery phrase brings your identity back there, but contacts are not
+  restored.
 - Building for Android with Gradle 9 required patching the vendored cargokit to use
   the injected `ExecOperations` service (Gradle 9 removed `Project.exec()`).
 - The **direct-vs-relay** chip reads iroh 1.5's *selected* path (`is_ip` vs
