@@ -7,11 +7,15 @@ import '../services.dart';
 import '../theme.dart';
 import '../validation.dart';
 import 'app_controller.dart';
+import 'contacts_controller.dart';
 
 enum LogKind { info, signal, peer, message, error }
 
 class LogLine {
-  LogLine(this.kind, this.text, this.at);
+  LogLine(this.kind, this.text, this.at, {this.verified = false});
+
+  /// The line is about a peer that was verified when it was logged.
+  final bool verified;
   final LogKind kind;
   final String text;
   final DateTime at;
@@ -32,14 +36,35 @@ class PeerLink {
   final int? rttMs;
 }
 
-/// What the user can compare out of band for one connected peer: the peer's
-/// ROOT fingerprint and the safety number of both roots. Never auto-verified
-/// and never persisted.
+/// What is known about one connected peer's trust: its root, the values the
+/// user can compare out of band, and the node's trust state. Never
+/// auto-verified; the node persists contacts, not this.
 class PeerTrust {
-  const PeerTrust({required this.rootFingerprint, required this.safetyNumber});
+  const PeerTrust({
+    required this.rootIdHex,
+    required this.rootFingerprint,
+    required this.safetyNumber,
+    required this.trust,
+  });
+  final String rootIdHex;
   final String rootFingerprint;
   final String safetyNumber;
+  final TrustState trust;
+
+  PeerTrust withTrust(TrustState trust) => PeerTrust(
+        rootIdHex: rootIdHex,
+        rootFingerprint: rootFingerprint,
+        safetyNumber: safetyNumber,
+        trust: trust,
+      );
 }
+
+/// Posts a notification while the app is in the background.
+final notifyProvider = Provider<void Function(String title, String body)>(
+    (_) => NotificationService.notifyBackground);
+
+/// Largest outgoing message in UTF-8 bytes.
+final maxMessageBytesProvider = Provider<int>((_) => maxMessageBytes());
 
 class DashboardState {
   const DashboardState({
@@ -86,8 +111,12 @@ final dashboardProvider =
 class DashboardController extends Notifier<DashboardState> {
   Node? _node;
 
+  /// The root of each device's last session, to name it while reconnecting.
+  final Map<String, String> _lastRoot = {};
+
   @override
   DashboardState build() {
+    _lastRoot.clear();
     final stage = ref.watch(appControllerProvider);
     if (stage is! StageUnlocked) {
       _node = null;
@@ -117,50 +146,78 @@ class DashboardController extends Notifier<DashboardState> {
           :final peerIdHex,
           :final rootFingerprint,
           :final safetyNumber,
+          :final rootIdHex,
+          :final trust,
         ):
+        _lastRoot[peerIdHex] = rootIdHex;
         state = state.copyWith(
           peers: {...state.peers, peerIdHex},
           trust: {
             ...state.trust,
-            peerIdHex: PeerTrust(rootFingerprint: rootFingerprint, safetyNumber: safetyNumber),
+            peerIdHex: PeerTrust(
+              rootIdHex: rootIdHex,
+              rootFingerprint: rootFingerprint,
+              safetyNumber: safetyNumber,
+              trust: trust,
+            ),
           },
         );
+        final label = _label(peerIdHex);
         _log(
           LogKind.peer,
-          'Secure session up · ${_short(peerIdHex)} · root $rootFingerprint · '
-          'safety number $safetyNumber (unverified)',
+          'Secure session up · $label · root $rootFingerprint · '
+          'safety number $safetyNumber (${trustWord(trust)})',
+          verified: _verified(peerIdHex),
         );
         _syncForegroundService();
-        NotificationService.notifyBackground(
-            'Peer connected', '${_short(peerIdHex)} · secure session up');
+        ref.read(notifyProvider)('Peer connected · $label', 'Secure session up');
       case LatticeEvent_Resumed(
           :final peerIdHex,
           :final rootFingerprint,
           :final safetyNumber,
+          :final rootIdHex,
+          :final trust,
         ):
+        _lastRoot[peerIdHex] = rootIdHex;
         state = state.copyWith(trust: {
           ...state.trust,
-          peerIdHex: PeerTrust(rootFingerprint: rootFingerprint, safetyNumber: safetyNumber),
+          peerIdHex: PeerTrust(
+            rootIdHex: rootIdHex,
+            rootFingerprint: rootFingerprint,
+            safetyNumber: safetyNumber,
+            trust: trust,
+          ),
         });
-        _log(LogKind.signal, 'Resumed without re-handshake · ${_short(peerIdHex)}');
+        _log(LogKind.signal, 'Resumed without re-handshake · ${_label(peerIdHex)}',
+            verified: _verified(peerIdHex));
+      case LatticeEvent_TrustChanged(:final peerIdHex, :final trust):
+        final entry = state.trust[peerIdHex];
+        if (entry != null) {
+          state = state.copyWith(
+              trust: {...state.trust, peerIdHex: entry.withTrust(trust)});
+        }
       case LatticeEvent_Reconnecting(:final peerIdHex):
-        _log(LogKind.info, 'Reconnecting to ${_short(peerIdHex)}…');
+        _log(LogKind.info, 'Reconnecting to ${_lastLabel(peerIdHex)}…');
       case LatticeEvent_Link(:final peerIdHex, :final direct, :final rttMs):
         state = state.copyWith(links: {
           ...state.links,
           peerIdHex: PeerLink(direct: direct, rttMs: rttMs),
         });
       case LatticeEvent_PeerDisconnected(:final peerIdHex):
+        // Taken before the entry is removed.
+        final label = _label(peerIdHex);
+        final verified = _verified(peerIdHex);
         state = state.copyWith(
           peers: {...state.peers}..remove(peerIdHex),
           links: {...state.links}..remove(peerIdHex),
           trust: {...state.trust}..remove(peerIdHex),
         );
-        _log(LogKind.peer, 'Session closed · ${_short(peerIdHex)}');
+        _log(LogKind.peer, 'Session closed · $label', verified: verified);
         _syncForegroundService();
       case LatticeEvent_Message(:final peerIdHex, :final body):
-        _log(LogKind.message, '${_short(peerIdHex)} » $body');
-        NotificationService.notifyBackground('Message · ${_short(peerIdHex)}', body);
+        final label = _label(peerIdHex);
+        _log(LogKind.message, '$label » $body', verified: _verified(peerIdHex));
+        ref.read(notifyProvider)('Message · $label', body);
       case LatticeEvent_AuthFailed() ||
             LatticeEvent_VersionMismatch() ||
             LatticeEvent_PeerBusy() ||
@@ -226,7 +283,7 @@ class DashboardController extends Notifier<DashboardState> {
   Future<void> send(String peerIdHex, String body) async {
     final node = _node;
     if (node == null || body.isEmpty) return;
-    final tooLarge = messageSizeError(body, maxMessageBytes());
+    final tooLarge = messageSizeError(body, ref.read(maxMessageBytesProvider));
     if (tooLarge != null) {
       _log(LogKind.error, tooLarge);
       return;
@@ -241,11 +298,22 @@ class DashboardController extends Notifier<DashboardState> {
 
   void clearLog() => state = state.copyWith(log: const []);
 
-  void _log(LogKind kind, String text) {
-    final next = [...state.log, LogLine(kind, text, DateTime.now())];
+  void _log(LogKind kind, String text, {bool verified = false}) {
+    final next = [...state.log, LogLine(kind, text, DateTime.now(), verified: verified)];
     // Bound the console.
     state = state.copyWith(log: next.length > 300 ? next.sublist(next.length - 300) : next);
   }
 
-  String _short(String hex) => shortPeerId(hex);
+  String _label(String hex) => peerLabel(hex, state.trust[hex]?.trust);
+
+  bool _verified(String hex) => state.trust[hex]?.trust is TrustState_Verified;
+
+  /// The contact's name for the root of [hex]'s last session, else the short id.
+  String _lastLabel(String hex) {
+    final root = _lastRoot[hex];
+    for (final c in ref.read(contactsProvider).contacts) {
+      if (c.rootIdHex == root) return c.name;
+    }
+    return shortPeerId(hex);
+  }
 }

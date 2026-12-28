@@ -60,6 +60,9 @@ A polished developer/operator harness that exercises every seam of the framework
 - **Per-peer link health** — each connected peer shows a live chip: direct
   (teal) vs relayed (amber), plus round-trip time, polled from the selected
   iroh path.
+- **Verified contacts** — after comparing the safety number, mark a peer as
+  verified; it then shows by name, and a Contacts screen lists, renames and
+  removes contacts.
 
 ## Requirements
 
@@ -98,7 +101,7 @@ See [`docs/m2-testing.md`](docs/m2-testing.md) for the two-node test procedure.
   own device key (age-encrypted next to the root as `device.age`) certified by the
   root for 30 days and renewed on open within 7 days of expiry. Compare the peer's
   **root fingerprint** or the **safety number** out of band; peers show as
-  unverified until you do.
+  unverified until you compare and mark them as verified.
 - Building for Android with Gradle 9 required patching the vendored cargokit to use
   the injected `ExecOperations` service (Gradle 9 removed `Project.exec()`).
 - The **direct-vs-relay** chip reads iroh 1.5's *selected* path (`is_ip` vs

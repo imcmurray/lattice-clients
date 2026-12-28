@@ -32,16 +32,23 @@
 //!
 //! The UI compares the peer's ROOT fingerprint and a safety number derived
 //! from both roots out of band; nothing is marked verified automatically.
+//! Roots the caller marks ([`LatticeNode::mark_verified`]) are kept as named
+//! contacts in `<dir>/contacts.age`, under the same passphrase, together with
+//! their revocation lists and the devices seen under them. A peer's
+//! [`TrustState`] is decided by its root: our own, else a contact's; failing
+//! that, a device previously seen under a contact is reported as
+//! [`TrustState::KeyChanged`], and anything else is unverified.
 //! Inbound attempts pass the `lattice-net` flood limiter (`flood` module)
 //! before any task is spawned.
 #![forbid(unsafe_code)]
 
+mod contacts;
 mod flood;
 mod wire;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, Weak};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use lattice::identity::safety_number;
@@ -55,6 +62,7 @@ use tokio::sync::{mpsc, Mutex, Notify, Semaphore};
 use tokio::task::AbortHandle;
 use zeroize::Zeroizing;
 
+use contacts::{ContactList, ContactStore, ContactsError};
 use wire::{
     channel_binding, check_endpoint, classify_failure, lock, CertStatus, DeviceCreds,
     FailureKind, KeptPeer, KeptSessions, ListenGuard, PeerAuth, RevocationCache, SourceKey,
@@ -73,6 +81,10 @@ const IDENTITY_FILE: &str = "identity.age";
 const DEVICE_FILE: &str = "device.age";
 /// age(passphrase, `DeviceCert::to_bytes()`).
 const DEVICE_CERT_FILE: &str = "device.cert.age";
+/// Most identities remembered as authenticated in this run.
+const MAX_RECENT_IDENTITIES: usize = 64;
+/// Most devices remembered per such identity.
+const MAX_RECENT_DEVICES: usize = 16;
 
 static RUNTIME: OnceLock<Runtime> = OnceLock::new();
 
@@ -394,6 +406,213 @@ pub(crate) fn ticket_for(addr: &TicketAddr, creds: &DeviceCreds) -> Result<Strin
 }
 
 // ===========================================================================
+// Trust and contacts
+// ===========================================================================
+
+/// How far a peer's root is trusted.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TrustState {
+    /// The peer's root is our own root.
+    Own,
+    /// The root is a contact.
+    Verified { name: String },
+    /// This device was seen under that contact's root, now has another root.
+    KeyChanged { name: String },
+    Unverified,
+}
+
+/// One verified contact, as shown to the caller.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ContactInfo {
+    pub root_id_hex: String,
+    pub name: String,
+    /// `PeerId::fingerprint()` of the root.
+    pub fingerprint: String,
+    /// Unix seconds.
+    pub verified_at: u64,
+}
+
+/// Whose root a ticket names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TicketOwner {
+    /// Our own root.
+    Own,
+    /// A contact's root.
+    Contact { name: String, fingerprint: String },
+    /// Any other root.
+    Other { fingerprint: String },
+}
+
+/// Why a contacts operation was refused or failed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ContactError {
+    /// Another root has this name.
+    NameTaken {
+        existing_fingerprint: String,
+        new_fingerprint: String,
+    },
+    /// The root has not authenticated since the node was loaded (or is no
+    /// longer remembered).
+    NotAuthenticated,
+    /// The contacts could not be loaded; see
+    /// [`LatticeNode::contacts_error`].
+    NotLoaded,
+    /// Anything else, as text.
+    Other(String),
+}
+
+impl std::fmt::Display for ContactError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NameTaken {
+                existing_fingerprint,
+                new_fingerprint,
+            } => write!(
+                f,
+                "this name belongs to {existing_fingerprint}; it cannot also name {new_fingerprint}"
+            ),
+            Self::NotAuthenticated => {
+                f.write_str("this identity has not authenticated since the app started")
+            }
+            Self::NotLoaded => f.write_str("the contacts are not loaded"),
+            Self::Other(m) if m.is_empty() => f.write_str("the contacts operation failed"),
+            Self::Other(m) => f.write_str(m),
+        }
+    }
+}
+
+impl std::error::Error for ContactError {}
+
+/// The public form of `e`, from a change concerning `root`.
+fn contact_error(e: ContactsError, root: &PeerId) -> ContactError {
+    match e {
+        ContactsError::NotLoaded => ContactError::NotLoaded,
+        ContactsError::NameTaken { existing } => ContactError::NameTaken {
+            existing_fingerprint: existing.fingerprint(),
+            new_fingerprint: root.fingerprint(),
+        },
+        e => ContactError::Other(e.to_string()),
+    }
+}
+
+fn decode_root_id(root_id_hex: &str) -> std::result::Result<[u8; 32], ContactError> {
+    decode_peer_key(root_id_hex)
+        .map_err(|_| ContactError::Other("a root id must be 32 bytes of hex".into()))
+}
+
+/// The contact in `list` whose root id is `root_id_hex`.
+fn find_contact(
+    list: &ContactList,
+    root_id_hex: &str,
+) -> std::result::Result<PeerId, ContactError> {
+    let id = decode_root_id(root_id_hex)?;
+    list.contacts()
+        .iter()
+        .map(|c| c.root.peer_id())
+        .find(|root| root.0 == id)
+        .ok_or_else(|| ContactError::Other(ContactsError::NotFound.to_string()))
+}
+
+/// The trust state of `device` authenticated under `root`.
+fn trust_in(list: Option<&ContactList>, own: &PeerId, root: &PeerId, device: &PeerId) -> TrustState {
+    if root == own {
+        return TrustState::Own;
+    }
+    let Some(list) = list else {
+        return TrustState::Unverified;
+    };
+    if let Some(c) = list.get(root) {
+        TrustState::Verified {
+            name: c.name.clone(),
+        }
+    } else if let Some(c) = list.device_contact(device, root) {
+        TrustState::KeyChanged {
+            name: c.name.clone(),
+        }
+    } else {
+        TrustState::Unverified
+    }
+}
+
+/// What the node knows about trust, for brief synchronous use.
+#[derive(Default)]
+struct Book {
+    /// Snapshot of the stored list; `None` = not loaded.
+    list: Option<Arc<ContactList>>,
+    /// Why the list could not be loaded.
+    error: Option<String>,
+    /// Roots that authenticated in this run with their devices, newest last.
+    recent: Vec<(PublicIdentity, Vec<PeerId>)>,
+    /// Live sessions by session id.
+    live: HashMap<u64, LivePeer>,
+    next_session: u64,
+}
+
+impl Book {
+    /// Move `root` and `device` to the newest place among the recent ones.
+    fn remember(&mut self, root: &PublicIdentity, device: PeerId) {
+        let id = root.peer_id();
+        let mut devices = match self.recent.iter().position(|(r, _)| r.peer_id() == id) {
+            Some(i) => self.recent.remove(i).1,
+            None => Vec::new(),
+        };
+        devices.retain(|d| *d != device);
+        devices.push(device);
+        if devices.len() > MAX_RECENT_DEVICES {
+            devices.remove(0);
+        }
+        self.recent.push((root.clone(), devices));
+        if self.recent.len() > MAX_RECENT_IDENTITIES {
+            self.recent.remove(0);
+        }
+    }
+
+    fn recent_of(&self, root: &[u8; 32]) -> Option<&(PublicIdentity, Vec<PeerId>)> {
+        self.recent.iter().find(|(r, _)| r.peer_id().0 == *root)
+    }
+}
+
+struct LivePeer {
+    device: PeerId,
+    root: PeerId,
+    /// The state last reported for this session.
+    trust: TrustState,
+}
+
+/// A registered live session; unregisters on drop.
+struct LiveSession<'a> {
+    node: &'a LatticeNode,
+    id: u64,
+}
+
+impl Drop for LiveSession<'_> {
+    fn drop(&mut self) {
+        lock(&self.node.book).live.remove(&self.id);
+    }
+}
+
+/// Save what the cache accepted (`stored`) and what authentication found
+/// (`learned`), one at a time, until the node is dropped.
+async fn save_loop(
+    node: Weak<LatticeNode>,
+    mut stored: mpsc::UnboundedReceiver<PeerId>,
+    mut learned: mpsc::UnboundedReceiver<(PeerId, PeerId)>,
+) {
+    loop {
+        let (root, device) = tokio::select! {
+            Some(root) = stored.recv() => (root, None),
+            Some((root, device)) = learned.recv() => (root, Some(device)),
+            else => break,
+        };
+        let Some(node) = node.upgrade() else { break };
+        // A panic in one save must not stop later ones.
+        let _ = runtime()
+            .spawn_blocking(move || node.save_learned(&root, device.as_ref()))
+            .await;
+    }
+}
+
+// ===========================================================================
 // Live node (transport + sessions)
 // ===========================================================================
 
@@ -412,12 +631,21 @@ pub enum NodeEvent {
         peer_id_hex: String,
         root_fingerprint: String,
         safety_number: String,
+        root_id_hex: String,
+        trust: TrustState,
     },
     /// A dropped session was resumed without re-handshaking (ratchet preserved).
     Resumed {
         peer_id_hex: String,
         root_fingerprint: String,
         safety_number: String,
+        root_id_hex: String,
+        trust: TrustState,
+    },
+    /// The trust state of a connected peer changed (`peer_id_hex` = DEVICE id).
+    TrustChanged {
+        peer_id_hex: String,
+        trust: TrustState,
     },
     /// The dialer lost a peer and is retrying (with resume on success).
     Reconnecting { peer_id_hex: String },
@@ -463,9 +691,17 @@ pub struct LatticeNode {
     /// without a fresh handshake (the listener side of resumption). Locked only
     /// in synchronous sections.
     kept: std::sync::Mutex<KeptSessions>,
-    /// Highest-seq verified revocation list per root (memory only), shared by
-    /// the listener and dialer paths.
+    /// Highest-seq verified revocation list per root, shared by the listener
+    /// and dialer paths. Contacts' lists are also stored in `contacts.age`.
     cache: std::sync::Mutex<RevocationCache>,
+    /// The contacts file. Held during scrypt and disk I/O, so never locked in
+    /// async code. Lock order: store → book, store → cache; `book` and `cache`
+    /// are never held together.
+    store: std::sync::Mutex<ContactStore>,
+    /// Contact snapshot, recent identities and live sessions.
+    book: std::sync::Mutex<Book>,
+    /// Requests from `authenticated` to the saver task: (root, device).
+    learned_tx: mpsc::UnboundedSender<(PeerId, PeerId)>,
     /// Inbound negotiations + sessions that may run at once; beyond it, BUSY.
     inbound: Arc<Semaphore>,
     events_tx: mpsc::UnboundedSender<NodeEvent>,
@@ -476,6 +712,9 @@ impl LatticeNode {
     /// Decrypt the stored root identity at `dir` with `passphrase`, load (or
     /// provision / renew) the device key and certificate, and build a node.
     /// No network yet — the transport binds on first `start_listening`/`connect`.
+    ///
+    /// Also loads the contacts. If they cannot be read the node still opens:
+    /// see [`contacts_error`](Self::contacts_error).
     pub fn load(dir: &str, passphrase: &str) -> Result<Arc<Self>> {
         validate_passphrase(passphrase)?;
         let mnemonic = load_mnemonic(dir, passphrase)?;
@@ -484,7 +723,28 @@ impl LatticeNode {
         let (events_tx, events_rx) = mpsc::unbounded_channel();
         let mut cache = RevocationCache::new();
         cache.protect(creds.root.peer_id());
-        Ok(Arc::new(Self {
+        let mut store =
+            ContactStore::new(dir, passphrase).map_err(|e| Error::Other(e.to_string()))?;
+        let mut book = Book::default();
+        match store.load() {
+            Ok(()) => book.list = store.list(),
+            Err(e) => book.error = Some(e.to_string()),
+        }
+        if let Some(list) = &book.list {
+            for c in list.contacts() {
+                cache.protect(c.root.peer_id());
+            }
+            for l in list.contacts().iter().filter_map(|c| c.revocation.as_ref()) {
+                cache.observe(l.clone());
+            }
+        } else {
+            // Which roots are contacts is unknown, so drop no list.
+            cache.set_eviction(false);
+        }
+        let (stored_tx, stored_rx) = mpsc::unbounded_channel();
+        cache.notify_stored(stored_tx);
+        let (learned_tx, learned_rx) = mpsc::unbounded_channel();
+        let node = Arc::new(Self {
             root,
             creds: Arc::new(creds),
             transport: Arc::new(Mutex::new(None)),
@@ -493,10 +753,281 @@ impl LatticeNode {
             dial_task: Arc::new(Mutex::new(None)),
             kept: std::sync::Mutex::new(KeptSessions::new()),
             cache: std::sync::Mutex::new(cache),
+            store: std::sync::Mutex::new(store),
+            book: std::sync::Mutex::new(book),
+            learned_tx,
             inbound: Arc::new(Semaphore::new(wire::MAX_LIVE_INBOUND)),
             events_tx,
             events_rx: Mutex::new(Some(events_rx)),
-        }))
+        });
+        runtime().spawn(save_loop(Arc::downgrade(&node), stored_rx, learned_rx));
+        Ok(node)
+    }
+
+    // --- contacts ----------------------------------------------------------
+
+    /// The contacts, in the order they were added.
+    pub fn contacts(&self) -> std::result::Result<Vec<ContactInfo>, ContactError> {
+        let list = lock(&self.book).list.clone();
+        let list = list.ok_or(ContactError::NotLoaded)?;
+        Ok(list
+            .contacts()
+            .iter()
+            .map(|c| {
+                let root = c.root.peer_id();
+                ContactInfo {
+                    root_id_hex: hex::encode(root.0),
+                    name: c.name.clone(),
+                    fingerprint: root.fingerprint(),
+                    verified_at: c.verified_at,
+                }
+            })
+            .collect())
+    }
+
+    /// Why the contacts could not be loaded, if they could not.
+    pub fn contacts_error(&self) -> Option<String> {
+        lock(&self.book).error.clone()
+    }
+
+    /// After a failed load, set the unreadable file aside and start an empty
+    /// list. Blocking (disk I/O): run it off the async runtime's worker threads.
+    pub fn start_new_contacts(&self) -> std::result::Result<(), ContactError> {
+        let mut store = lock(&self.store);
+        store
+            .start_new(now_secs())
+            .map_err(|e| ContactError::Other(e.to_string()))?;
+        lock(&self.cache).set_eviction(true);
+        self.publish(&mut lock(&self.book), store.list());
+        Ok(())
+    }
+
+    /// Add the root `root_id_hex`, which must have authenticated in this run,
+    /// as a contact named `name`. Blocking (scrypt + fsync): run it off the
+    /// async runtime's worker threads.
+    pub fn mark_verified(
+        &self,
+        root_id_hex: &str,
+        name: &str,
+    ) -> std::result::Result<(), ContactError> {
+        let mut store = lock(&self.store);
+        let list = store.list().ok_or(ContactError::NotLoaded)?;
+        let id = decode_root_id(root_id_hex)?;
+        if id == self.creds.root.peer_id().0 {
+            return Err(ContactError::Other(
+                "your own identity cannot be a contact".into(),
+            ));
+        }
+        let (identity, devices) = lock(&self.book)
+            .recent_of(&id)
+            .cloned()
+            .ok_or(ContactError::NotAuthenticated)?;
+        let root = identity.peer_id();
+        let was_contact = list.get(&root).is_some();
+        // Protect first: a list accepted from here on is reported to the saver.
+        let cached = {
+            let mut cache = lock(&self.cache);
+            cache.protect(root.clone());
+            cache.get(&root).cloned()
+        };
+        let added = store.update(|next| {
+            next.add(identity, name, now_secs())?;
+            if let Some(l) = cached {
+                next.set_revocation(l);
+            }
+            for d in &devices {
+                next.note_device(&root, d);
+            }
+            Ok(())
+        });
+        if let Err(e) = added {
+            if !was_contact {
+                lock(&self.cache).unprotect(&root);
+            }
+            return Err(contact_error(e, &root));
+        }
+        let mut book = lock(&self.book);
+        self.publish(&mut book, store.list());
+        // Devices that authenticated while the file was being written saw no
+        // contact, so queue them here.
+        if let Some((_, now)) = book.recent_of(&id) {
+            for d in now.iter().filter(|d| !devices.contains(d)) {
+                let _ = self.learned_tx.send((root.clone(), d.clone()));
+            }
+        }
+        Ok(())
+    }
+
+    /// Rename a contact. Blocking (scrypt + fsync): run it off the async
+    /// runtime's worker threads.
+    pub fn rename_contact(
+        &self,
+        root_id_hex: &str,
+        name: &str,
+    ) -> std::result::Result<(), ContactError> {
+        let mut store = lock(&self.store);
+        let list = store.list().ok_or(ContactError::NotLoaded)?;
+        let root = find_contact(&list, root_id_hex)?;
+        let written = store
+            .update(|next| next.rename(&root, name))
+            .map_err(|e| contact_error(e, &root))?;
+        if written {
+            self.publish(&mut lock(&self.book), store.list());
+        }
+        Ok(())
+    }
+
+    /// Remove a contact. Blocking (scrypt + fsync): run it off the async
+    /// runtime's worker threads.
+    pub fn remove_contact(&self, root_id_hex: &str) -> std::result::Result<(), ContactError> {
+        let mut store = lock(&self.store);
+        let list = store.list().ok_or(ContactError::NotLoaded)?;
+        let root = find_contact(&list, root_id_hex)?;
+        store
+            .update(|next| next.remove(&root))
+            .map_err(|e| contact_error(e, &root))?;
+        if root != self.creds.root.peer_id() {
+            lock(&self.cache).unprotect(&root);
+        }
+        self.publish(&mut lock(&self.book), store.list());
+        Ok(())
+    }
+
+    /// Replace the snapshot and report every live peer whose state changed.
+    /// Call with `store` held, so that snapshots arrive in order.
+    fn publish(&self, book: &mut Book, list: Option<Arc<ContactList>>) {
+        let own = self.creds.root.peer_id();
+        book.list = list;
+        book.error = None;
+        let mut told: Vec<PeerId> = Vec::new();
+        for peer in book.live.values_mut() {
+            let trust = trust_in(book.list.as_deref(), &own, &peer.root, &peer.device);
+            if trust == peer.trust {
+                continue;
+            }
+            peer.trust = trust.clone();
+            if !told.contains(&peer.device) {
+                told.push(peer.device.clone());
+                self.emit(NodeEvent::TrustChanged {
+                    peer_id_hex: hex::encode(peer.device.0),
+                    trust,
+                });
+            }
+        }
+    }
+
+    /// Remember an authenticated peer and queue a save if a contact has
+    /// something new. Never adds a contact.
+    fn authenticated(&self, auth: &PeerAuth) {
+        let root = auth.root.peer_id();
+        let device = auth.device.peer_id();
+        let cached = lock(&self.cache).get(&root).cloned();
+        let mut book = lock(&self.book);
+        if root != self.creds.root.peer_id() {
+            book.remember(&auth.root, device.clone());
+        }
+        let Some(list) = book.list.as_deref() else {
+            return;
+        };
+        let Some(contact) = list.get(&root) else {
+            return;
+        };
+        let newer = match (&cached, &contact.revocation) {
+            (Some(new), Some(old)) => new.supersedes(old),
+            (new, _) => new.is_some(),
+        };
+        if newer || !list.has_device(&root, &device) {
+            let _ = self.learned_tx.send((root, device));
+        }
+    }
+
+    fn trust_state(&self, auth: &PeerAuth) -> TrustState {
+        trust_in(
+            lock(&self.book).list.as_deref(),
+            &self.creds.root.peer_id(),
+            &auth.root.peer_id(),
+            &auth.device.peer_id(),
+        )
+    }
+
+    /// The root to pass to `record_success`: our own root or a contact's.
+    fn verified_root(&self, auth: &PeerAuth) -> Option<PeerId> {
+        match self.trust_state(auth) {
+            TrustState::Own | TrustState::Verified { .. } => Some(auth.root.peer_id()),
+            TrustState::KeyChanged { .. } | TrustState::Unverified => None,
+        }
+    }
+
+    /// Register a live session and emit `PeerConnected`, in one `book` lock so
+    /// that a concurrent change is seen in it or in a later `TrustChanged`.
+    fn session_up(&self, auth: &PeerAuth) -> LiveSession<'_> {
+        let (root_fingerprint, safety_number) = self.trust_of(auth);
+        let root = auth.root.peer_id();
+        let device = auth.device.peer_id();
+        let mut book = lock(&self.book);
+        let trust = trust_in(
+            book.list.as_deref(),
+            &self.creds.root.peer_id(),
+            &root,
+            &device,
+        );
+        self.emit(NodeEvent::PeerConnected {
+            peer_id_hex: hex::encode(device.0),
+            root_fingerprint,
+            safety_number,
+            root_id_hex: hex::encode(root.0),
+            trust: trust.clone(),
+        });
+        let id = book.next_session;
+        book.next_session += 1;
+        book.live.insert(
+            id,
+            LivePeer {
+                device,
+                root,
+                trust,
+            },
+        );
+        LiveSession { node: self, id }
+    }
+
+    /// Blocking: store the cached list (and `device`) with the contact `root`,
+    /// if new.
+    fn save_learned(&self, root: &PeerId, device: Option<&PeerId>) {
+        let mut store = lock(&self.store);
+        let Some(list) = store.list() else { return };
+        let Some(contact) = list.get(root) else {
+            return;
+        };
+        let cached = lock(&self.cache).get(root).cloned();
+        let new_list = match (&cached, &contact.revocation) {
+            (Some(new), Some(old)) => new.supersedes(old),
+            (new, _) => new.is_some(),
+        };
+        let written = store.update(|next| {
+            if let Some(l) = cached {
+                next.set_revocation(l);
+            }
+            if let Some(d) = device {
+                next.note_device(root, d);
+            }
+            Ok(())
+        });
+        match written {
+            Ok(true) => self.publish(&mut lock(&self.book), store.list()),
+            Ok(false) => {}
+            Err(e) => {
+                let what = if new_list {
+                    "revocation list"
+                } else {
+                    "device"
+                };
+                self.emit_err(format!(
+                    "{what} of contact \"{}\" not saved: {e}",
+                    contact.name
+                ));
+            }
+        }
     }
 
     /// This node's stable ROOT PeerId, hex-encoded.
@@ -580,6 +1111,24 @@ impl LatticeNode {
             }
             node.emit(NodeEvent::ListeningStopped);
         });
+    }
+
+    /// Whose root `ticket` names. Nothing is dialed or bound. A ticket that
+    /// `connect` would refuse gives the text of its `BadTicket` event.
+    pub fn ticket_owner(&self, ticket: &str) -> std::result::Result<TicketOwner, String> {
+        let root = PeerId(parse_ticket(ticket).map_err(|e| err_text(&e))?.root_id);
+        if root == self.creds.root.peer_id() {
+            return Ok(TicketOwner::Own);
+        }
+        let fingerprint = root.fingerprint();
+        let list = lock(&self.book).list.clone();
+        Ok(match list.as_deref().and_then(|l| l.get(&root)) {
+            Some(c) => TicketOwner::Contact {
+                name: c.name.clone(),
+                fingerprint,
+            },
+            None => TicketOwner::Other { fingerprint },
+        })
     }
 
     /// Dial a peer by ticket and keep the session alive across drops: on a
@@ -733,18 +1282,9 @@ impl LatticeNode {
         let binding = channel_binding(&conn.remote_endpoint_id(), &t.endpoint_id_bytes());
         let mut claimed: Option<PeerId> = None;
         let mut resumed = false;
-        let res = wire::negotiate_accept_tracked(
-            conn,
-            &self.creds,
-            &self.kept,
-            &binding,
-            now_secs(),
-            &self.cache,
-            &mut claimed,
-            wire::NEGOTIATION_TIMEOUT,
-            &mut resumed,
-        )
-        .await;
+        let res = self
+            .negotiate_in(conn, &binding, &mut claimed, &mut resumed)
+            .await;
         let (auth, cs) = match res {
             Ok(x) => x,
             Err(e) => {
@@ -763,18 +1303,13 @@ impl LatticeNode {
                 };
             }
         };
-        // Only our own root counts as "verified" for slot reservation.
-        let own_root = self.root.peer_id();
-        let verified_root = (auth.root.peer_id() == own_root).then_some(own_root);
+        // Our own root and contacts' roots count as "verified" for slot
+        // reservation.
+        let verified_root = self.verified_root(&auth);
         lock(&guard).record_success(&src, &ep, verified_root);
 
         if resumed {
-            let (root_fingerprint, safety_number) = self.trust_of(&auth);
-            self.emit(NodeEvent::Resumed {
-                peer_id_hex: hex::encode(auth.device.peer_id().0),
-                root_fingerprint,
-                safety_number,
-            });
+            self.emit_resumed(&auth);
         }
         if let Some(session) = self.run_session(&auth, cs).await {
             // Keep for a future resume (least recently used are evicted).
@@ -843,34 +1378,90 @@ impl LatticeNode {
         check_endpoint(&parsed.endpoint_id, &conn.remote_endpoint_id())?;
         let binding = channel_binding(&t.endpoint_id_bytes(), &conn.remote_endpoint_id());
         let mut resumed = false;
-        let (auth, cs) = wire::negotiate_dial_within_tracked(
-            conn,
-            &self.creds,
-            &parsed.root_id,
-            &parsed.device_id,
-            kept,
-            &binding,
-            now_secs(),
-            &self.cache,
-            wire::NEGOTIATION_TIMEOUT,
-            &mut resumed,
-        )
-        .await?;
+        let (auth, cs) = self
+            .negotiate_out(
+                conn,
+                &parsed.root_id,
+                &parsed.device_id,
+                kept,
+                &binding,
+                &mut resumed,
+            )
+            .await?;
         let peer_id_hex = hex::encode(auth.device.peer_id().0);
         if resumed {
-            let (root_fingerprint, safety_number) = self.trust_of(&auth);
-            self.emit(NodeEvent::Resumed {
-                peer_id_hex: peer_id_hex.clone(),
-                root_fingerprint,
-                safety_number,
-            });
+            self.emit_resumed(&auth);
         }
         let recovered = self.run_session(&auth, cs).await;
         *kept = recovered.map(|session| KeptPeer { session, auth });
         Ok(peer_id_hex)
     }
 
+    // --- internals: negotiation --------------------------------------------
+
+    /// Listener negotiation, then `authenticated` on success.
+    async fn negotiate_in<C: Connection>(
+        &self,
+        conn: C,
+        binding: &[u8],
+        claimed: &mut Option<PeerId>,
+        resumed: &mut bool,
+    ) -> Result<(PeerAuth, ConnectedSession<C>)> {
+        let (auth, cs) = wire::negotiate_accept_tracked(
+            conn,
+            &self.creds,
+            &self.kept,
+            binding,
+            now_secs(),
+            &self.cache,
+            claimed,
+            wire::NEGOTIATION_TIMEOUT,
+            resumed,
+        )
+        .await?;
+        self.authenticated(&auth);
+        Ok((auth, cs))
+    }
+
+    /// Dialer negotiation, then `authenticated` on success.
+    async fn negotiate_out<C: Connection>(
+        &self,
+        conn: C,
+        ticket_root: &[u8; 32],
+        ticket_device: &[u8; 32],
+        kept: &mut Option<KeptPeer>,
+        binding: &[u8],
+        resumed: &mut bool,
+    ) -> Result<(PeerAuth, ConnectedSession<C>)> {
+        let (auth, cs) = wire::negotiate_dial_within_tracked(
+            conn,
+            &self.creds,
+            ticket_root,
+            ticket_device,
+            kept,
+            binding,
+            now_secs(),
+            &self.cache,
+            wire::NEGOTIATION_TIMEOUT,
+            resumed,
+        )
+        .await?;
+        self.authenticated(&auth);
+        Ok((auth, cs))
+    }
+
     // --- internals: session ------------------------------------------------
+
+    fn emit_resumed(&self, auth: &PeerAuth) {
+        let (root_fingerprint, safety_number) = self.trust_of(auth);
+        self.emit(NodeEvent::Resumed {
+            peer_id_hex: hex::encode(auth.device.peer_id().0),
+            root_fingerprint,
+            safety_number,
+            root_id_hex: hex::encode(auth.root.peer_id().0),
+            trust: self.trust_state(auth),
+        });
+    }
 
     /// The peer's root fingerprint and the safety number of both roots.
     fn trust_of(&self, auth: &PeerAuth) -> (String, String) {
@@ -895,12 +1486,7 @@ impl LatticeNode {
 
         let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Vec<u8>>();
         self.peers.lock().await.insert(key, out_tx);
-        let (root_fingerprint, safety_number) = self.trust_of(auth);
-        self.emit(NodeEvent::PeerConnected {
-            peer_id_hex: hex.clone(),
-            root_fingerprint,
-            safety_number,
-        });
+        let live = self.session_up(auth);
 
         let (conn, secure) = cs.into_parts();
         let link_handle = conn.handle();
@@ -975,6 +1561,7 @@ impl LatticeNode {
         let _ = reader.await;
         let _ = poller.await;
         self.peers.lock().await.remove(&key);
+        drop(live);
         self.emit(NodeEvent::PeerDisconnected { peer_id_hex: hex });
         // Reclaim sole ownership of the ratchet so a reconnect can resume it.
         Arc::try_unwrap(secure).ok().map(|m| m.into_inner())
@@ -1504,5 +2091,692 @@ mod tests {
             assert!(node.dial_task.try_lock().unwrap().is_none(), "no dial loop started");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // --- contacts in the node ------------------------------------------------
+
+    mod node_contacts {
+        use super::*;
+        use std::time::{Duration, Instant};
+
+        /// A device id that the test lists revoke.
+        const OTHER_DEVICE: PeerId = PeerId([9; 32]);
+
+        fn new_dir(tag: &str) -> String {
+            let dir = fresh_dir(&format!("nc-{tag}"));
+            let id = generate_identity().unwrap();
+            store_identity(&dir, &id.mnemonic, PASS).unwrap();
+            dir
+        }
+
+        fn load(dir: &str) -> Arc<LatticeNode> {
+            LatticeNode::load(dir, PASS).unwrap()
+        }
+
+        fn contacts_file(dir: &str) -> PathBuf {
+            Path::new(dir).join("contacts.age")
+        }
+
+        fn file_bytes(dir: &str) -> Vec<u8> {
+            std::fs::read(contacts_file(dir)).unwrap()
+        }
+
+        fn classical() -> Keypair {
+            Keypair::generate(CryptoSuite::Classical).unwrap()
+        }
+
+        fn list_of(root: &Keypair, seq: u64) -> RevocationList {
+            root.revoke_devices(seq, 0, &[OTHER_DEVICE]).unwrap()
+        }
+
+        fn auth(root: &Keypair, device: &Keypair) -> PeerAuth {
+            PeerAuth {
+                root: root.public().clone(),
+                device: device.public().clone(),
+                cert_not_after: u64::MAX,
+            }
+        }
+
+        /// Credentials of a peer node under `root`.
+        fn creds_of(root: &Keypair) -> DeviceCreds {
+            let device = kp();
+            let cert = root
+                .authorize_device(device.public(), now_secs() + 3600)
+                .unwrap();
+            DeviceCreds {
+                device,
+                root: root.public().clone(),
+                cert,
+                revocation: None,
+            }
+        }
+
+        /// Authenticate `root` on `device`, then mark it.
+        fn mark(node: &LatticeNode, root: &Keypair, device: &Keypair, name: &str) {
+            node.authenticated(&auth(root, device));
+            node.mark_verified(&peer_hex(root), name).unwrap();
+        }
+
+        fn snapshot(node: &LatticeNode) -> Arc<ContactList> {
+            lock(&node.book).list.clone().expect("loaded")
+        }
+
+        fn on_disk(dir: &str) -> Arc<ContactList> {
+            let mut store = ContactStore::new(dir, PASS).unwrap();
+            store.load().unwrap();
+            store.list().unwrap()
+        }
+
+        fn seq_in(list: &ContactList, root: &Keypair) -> Option<u64> {
+            list.get(&root.peer_id())
+                .and_then(|c| c.revocation.as_ref())
+                .map(|l| l.seq())
+        }
+
+        /// Poll until `done`; the saver runs on `runtime()`.
+        async fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
+            let end = Instant::now() + Duration::from_secs(60);
+            while !done() {
+                assert!(Instant::now() < end, "timed out waiting for {what}");
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }
+
+        fn drain(node: &LatticeNode) -> Vec<NodeEvent> {
+            let mut guard = node.events_rx.try_lock().expect("no other reader");
+            let rx = guard.as_mut().unwrap();
+            let events: Vec<NodeEvent> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+            events
+        }
+
+        fn changes(node: &LatticeNode) -> Vec<(String, TrustState)> {
+            drain(node)
+                .into_iter()
+                .filter_map(|e| match e {
+                    NodeEvent::TrustChanged { peer_id_hex, trust } => Some((peer_id_hex, trust)),
+                    _ => None,
+                })
+                .collect()
+        }
+
+        /// Fill the cache with lists of 256 strangers.
+        fn fill(node: &LatticeNode) {
+            let lists: Vec<RevocationList> = (0..wire::MAX_CACHED_ROOTS)
+                .map(|_| list_of(&classical(), 1))
+                .collect();
+            let mut cache = lock(&node.cache);
+            for l in lists {
+                cache.observe(l);
+            }
+        }
+
+        fn cached(node: &LatticeNode, root: &Keypair) -> bool {
+            lock(&node.cache).get(&root.peer_id()).is_some()
+        }
+
+        fn verified(name: &str) -> TrustState {
+            TrustState::Verified { name: name.into() }
+        }
+
+        fn key_changed(name: &str) -> TrustState {
+            TrustState::KeyChanged { name: name.into() }
+        }
+
+        #[test]
+        fn marking_needs_authentication_and_persists() {
+            let dir = new_dir("mark");
+            let node = load(&dir);
+            let (root, first, second) = (kp(), kp(), kp());
+            assert_eq!(node.contacts(), Ok(vec![]));
+            assert_eq!(node.contacts_error(), None);
+            assert!(!contacts_file(&dir).exists());
+            assert_eq!(
+                node.mark_verified(&peer_hex(&root), "Alice"),
+                Err(ContactError::NotAuthenticated)
+            );
+            assert!(!contacts_file(&dir).exists());
+
+            node.authenticated(&auth(&root, &first));
+            node.authenticated(&auth(&root, &second));
+            assert_eq!(node.contacts(), Ok(vec![]), "nothing is added on its own");
+            assert!(!contacts_file(&dir).exists());
+
+            let before = now_secs();
+            node.mark_verified(&peer_hex(&root), "  Alice ").unwrap();
+            let got = node.contacts().unwrap();
+            assert_eq!(got.len(), 1);
+            assert_eq!(got[0].root_id_hex, peer_hex(&root));
+            assert_eq!(got[0].name, "Alice");
+            assert_eq!(got[0].fingerprint, root.peer_id().fingerprint());
+            assert!(got[0].verified_at >= before && got[0].verified_at <= now_secs());
+            for device in [&first, &second] {
+                assert!(on_disk(&dir).has_device(&root.peer_id(), &device.peer_id()));
+            }
+
+            let bytes = file_bytes(&dir);
+            for id in [peer_hex(&root), "zz".to_string(), peer_hex(&node.root)] {
+                assert!(matches!(
+                    node.mark_verified(&id, "Carol"),
+                    Err(ContactError::Other(_))
+                ));
+            }
+            assert_eq!(file_bytes(&dir), bytes);
+
+            drop(node);
+            assert_eq!(load(&dir).contacts(), Ok(got));
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[test]
+        fn only_the_most_recent_identities_can_be_marked() {
+            assert_eq!(MAX_RECENT_IDENTITIES, 64);
+            let dir = new_dir("recent");
+            let node = load(&dir);
+            let device = classical();
+            let roots: Vec<Keypair> = (0..65).map(|_| classical()).collect();
+            for root in &roots {
+                node.authenticated(&auth(root, &device));
+            }
+            assert_eq!(
+                node.mark_verified(&peer_hex(&roots[0]), "first"),
+                Err(ContactError::NotAuthenticated)
+            );
+            assert!(lock(&node.book)
+                .recent_of(&roots[1].peer_id().0)
+                .is_some());
+
+            // Authenticating again makes the second the newest.
+            node.authenticated(&auth(&roots[1], &device));
+            node.authenticated(&auth(&classical(), &device));
+            assert_eq!(
+                node.mark_verified(&peer_hex(&roots[2]), "third"),
+                Err(ContactError::NotAuthenticated)
+            );
+            node.mark_verified(&peer_hex(&roots[1]), "second").unwrap();
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[test]
+        fn trust_states_and_reserved_slots() {
+            let dir = new_dir("trust");
+            let node = load(&dir);
+            let (alice, bob, stranger) = (kp(), kp(), kp());
+            let (device, unknown) = (kp(), kp());
+            mark(&node, &alice, &device, "Alice");
+            mark(&node, &bob, &kp(), "Bob");
+
+            let own = auth(&node.root, &unknown);
+            let contact = auth(&alice, &device);
+            let changed = auth(&stranger, &device);
+            let nobody = auth(&stranger, &unknown);
+            assert_eq!(node.trust_state(&own), TrustState::Own);
+            assert_eq!(node.trust_state(&contact), verified("Alice"));
+            assert_eq!(node.trust_state(&changed), key_changed("Alice"));
+            assert_eq!(node.trust_state(&nobody), TrustState::Unverified);
+            assert_eq!(node.trust_state(&auth(&bob, &device)), verified("Bob"));
+
+            assert_eq!(node.verified_root(&own), Some(node.root.peer_id()));
+            assert_eq!(node.verified_root(&contact), Some(alice.peer_id()));
+            assert_eq!(node.verified_root(&changed), None);
+            assert_eq!(node.verified_root(&nobody), None);
+
+            let mut guard: ListenGuard =
+                flood::FloodGuard::new(flood::MonotonicClock::new(), wire::listener_limits());
+            guard.record_success(&SourceKey::Relayed, &[7; 32], node.verified_root(&contact));
+            guard.record_success(&SourceKey::Relayed, &[8; 32], node.verified_root(&changed));
+            assert!(guard.is_verified(&[7; 32]));
+            assert!(!guard.is_verified(&[8; 32]));
+
+            drop(node);
+            let node = load(&dir);
+            assert_eq!(node.trust_state(&changed), key_changed("Alice"));
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[tokio::test]
+        async fn a_contacts_list_survives_eviction_and_restart() {
+            let dir = new_dir("survives");
+            let node = load(&dir);
+            let (root, device, gone) = (kp(), kp(), kp());
+            mark(&node, &root, &device, "Alice");
+            let list = root.revoke_devices(1, 0, &[gone.peer_id()]).unwrap();
+            assert!(lock(&node.cache).observe(list));
+            wait_for("the list", || seq_in(&snapshot(&node), &root) == Some(1)).await;
+
+            let shared = kp();
+            let strangers: Vec<wire::AuthBundle> = (0..wire::MAX_CACHED_ROOTS)
+                .map(|_| {
+                    let other = kp();
+                    wire::AuthBundle {
+                        root: other.public().clone(),
+                        cert: other
+                            .authorize_device(shared.public(), now_secs() + 3600)
+                            .unwrap(),
+                        revocation: Some(other.revoke_devices(1, 0, &[]).unwrap()),
+                    }
+                })
+                .collect();
+            let admit = |node: &LatticeNode| {
+                let mut cache = lock(&node.cache);
+                for b in &strangers {
+                    wire::verify_peer_chain(b, shared.public(), now_secs(), &mut cache).unwrap();
+                }
+            };
+            let revoked = wire::AuthBundle {
+                root: root.public().clone(),
+                cert: root
+                    .authorize_device(gone.public(), now_secs() + 3600)
+                    .unwrap(),
+                revocation: None,
+            };
+            let refused = |node: &LatticeNode| {
+                wire::verify_peer_chain(&revoked, gone.public(), now_secs(), &mut lock(&node.cache))
+                    .is_err()
+            };
+
+            admit(&node);
+            assert!(refused(&node));
+            drop(node);
+            let node = load(&dir);
+            assert!(refused(&node));
+            admit(&node);
+            assert!(refused(&node));
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        async fn pipe() -> (MemoryConn, MemoryConn) {
+            let net = MemoryNetwork::new();
+            let (a, b) = (PeerId([1u8; 32]), PeerId([2u8; 32]));
+            let ta = net.endpoint(a);
+            let tb = net.endpoint(b.clone());
+            let dial = ta.connect(&b).await.unwrap();
+            let (_, listen) = tb.accept().await.unwrap();
+            (dial, listen)
+        }
+
+        /// `peer` dials the node, which negotiates with `negotiate_in`.
+        async fn dial_in(node: &LatticeNode, peer: &DeviceCreds) {
+            let (dial, listen) = pipe().await;
+            let binding = channel_binding(&[1; 32], &[2; 32]);
+            let cache = std::sync::Mutex::new(RevocationCache::new());
+            let (mut kept, mut claimed) = (None, None);
+            let (mut dialer_resumed, mut resumed) = (false, false);
+            let (root, device) = (
+                node.creds.root.peer_id().0,
+                node.creds.device.peer_id().0,
+            );
+            let (d, l) = tokio::join!(
+                wire::negotiate_dial_tracked(
+                    dial,
+                    peer,
+                    &root,
+                    &device,
+                    &mut kept,
+                    &binding,
+                    now_secs(),
+                    &cache,
+                    &mut dialer_resumed,
+                ),
+                node.negotiate_in(listen, &binding, &mut claimed, &mut resumed)
+            );
+            assert!(d.is_ok() && l.is_ok());
+        }
+
+        /// The node dials `peer` with `negotiate_out`.
+        async fn dial_out(node: &LatticeNode, peer: &DeviceCreds) {
+            let (dial, listen) = pipe().await;
+            let binding = channel_binding(&[1; 32], &[2; 32]);
+            let cache = std::sync::Mutex::new(RevocationCache::new());
+            let sessions = std::sync::Mutex::new(KeptSessions::new());
+            let (mut kept, mut claimed) = (None, None);
+            let (mut resumed, mut listener_resumed) = (false, false);
+            let (root, device) = (peer.root.peer_id().0, peer.device.peer_id().0);
+            let (d, l) = tokio::join!(
+                node.negotiate_out(dial, &root, &device, &mut kept, &binding, &mut resumed),
+                wire::negotiate_accept_tracked(
+                    listen,
+                    peer,
+                    &sessions,
+                    &binding,
+                    now_secs(),
+                    &cache,
+                    &mut claimed,
+                    wire::NEGOTIATION_TIMEOUT,
+                    &mut listener_resumed,
+                )
+            );
+            assert!(d.is_ok() && l.is_ok());
+        }
+
+        #[tokio::test]
+        async fn negotiated_lists_are_saved_and_reconnects_write_nothing() {
+            let dir = new_dir("negotiated");
+            let node = load(&dir);
+            let root = kp();
+            let mut peer = creds_of(&root);
+            mark(&node, &root, &peer.device, "Alice");
+
+            peer.revocation = Some(list_of(&root, 1));
+            dial_in(&node, &peer).await;
+            wait_for("list 1", || seq_in(&snapshot(&node), &root) == Some(1)).await;
+            assert_eq!(seq_in(&on_disk(&dir), &root), Some(1));
+
+            peer.revocation = Some(list_of(&root, 2));
+            dial_out(&node, &peer).await;
+            wait_for("list 2", || seq_in(&snapshot(&node), &root) == Some(2)).await;
+            assert_eq!(seq_in(&on_disk(&dir), &root), Some(2));
+
+            let bytes = file_bytes(&dir);
+            dial_out(&node, &peer).await;
+            peer.revocation = Some(list_of(&root, 1));
+            dial_in(&node, &peer).await;
+            node.save_learned(&root.peer_id(), Some(&peer.device.peer_id()));
+            node.rename_contact(&peer_hex(&root), "Alice").unwrap();
+            assert_eq!(file_bytes(&dir), bytes);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[tokio::test]
+        async fn a_list_is_saved_although_the_listener_then_says_busy() {
+            let dir = new_dir("busy");
+            let node = load(&dir);
+            let root = kp();
+            let mut peer = creds_of(&root);
+            mark(&node, &root, &peer.device, "Alice");
+            peer.revocation = Some(list_of(&root, 1));
+
+            let (dial, mut listen) = pipe().await;
+            let binding = channel_binding(&[1; 32], &[2; 32]);
+            let hello = wire::encode_listener_hello(&peer);
+            let listener = async {
+                listen.recv().await.unwrap();
+                listen.send(&hello).await.unwrap();
+                listen.send(&[wire::DECISION_BUSY]).await.unwrap();
+            };
+            let (ticket_root, ticket_device) = (root.peer_id().0, peer.device.peer_id().0);
+            let (mut kept, mut resumed) = (None, false);
+            let (result, ()) = tokio::join!(
+                node.negotiate_out(
+                    dial,
+                    &ticket_root,
+                    &ticket_device,
+                    &mut kept,
+                    &binding,
+                    &mut resumed
+                ),
+                listener
+            );
+            assert!(result.is_err());
+            wait_for("the list", || seq_in(&snapshot(&node), &root) == Some(1)).await;
+            assert_eq!(seq_in(&on_disk(&dir), &root), Some(1));
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[test]
+        fn a_list_cached_before_marking_is_saved_with_the_contact() {
+            let dir = new_dir("cached-first");
+            let node = load(&dir);
+            let root = kp();
+            assert!(lock(&node.cache).observe(list_of(&root, 1)));
+            mark(&node, &root, &kp(), "Alice");
+            assert_eq!(seq_in(&on_disk(&dir), &root), Some(1));
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[tokio::test]
+        async fn a_failed_save_is_reported_and_retried() {
+            let dir = new_dir("failed-save");
+            let node = load(&dir);
+            let (root, device) = (kp(), kp());
+            mark(&node, &root, &device, "Alice");
+            let bytes = file_bytes(&dir);
+            let blocker = Path::new(&dir).join("contacts.age.tmp");
+            std::fs::create_dir(&blocker).unwrap();
+
+            assert!(lock(&node.cache).observe(list_of(&root, 1)));
+            wait_for("the error", || {
+                drain(&node).iter().any(|e| {
+                    matches!(e, NodeEvent::Error { message }
+                        if message.contains("revocation list") && message.contains("not saved"))
+                })
+            })
+            .await;
+            assert_eq!(file_bytes(&dir), bytes);
+            assert_eq!(seq_in(&snapshot(&node), &root), None);
+            assert!(lock(&node.cache).revokes(&root.peer_id(), &OTHER_DEVICE));
+
+            std::fs::remove_dir(&blocker).unwrap();
+            node.authenticated(&auth(&root, &device));
+            wait_for("the retry", || seq_in(&snapshot(&node), &root) == Some(1)).await;
+            assert_eq!(seq_in(&on_disk(&dir), &root), Some(1));
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[test]
+        fn unreadable_contacts_trust_nothing_until_a_new_list_is_started() {
+            let dir = new_dir("unreadable");
+            std::fs::write(contacts_file(&dir), b"damaged").unwrap();
+            let node = load(&dir);
+            let (root, device) = (kp(), kp());
+            let id = peer_hex(&root);
+            assert!(node.contacts_error().is_some_and(|why| !why.is_empty()));
+            node.authenticated(&auth(&root, &device));
+            assert_eq!(node.contacts(), Err(ContactError::NotLoaded));
+            assert_eq!(node.mark_verified(&id, "a"), Err(ContactError::NotLoaded));
+            assert_eq!(node.rename_contact(&id, "a"), Err(ContactError::NotLoaded));
+            assert_eq!(node.remove_contact(&id), Err(ContactError::NotLoaded));
+            assert_eq!(
+                node.trust_state(&auth(&root, &device)),
+                TrustState::Unverified
+            );
+            assert_eq!(
+                node.trust_state(&auth(&node.root, &device)),
+                TrustState::Own
+            );
+            assert_eq!(file_bytes(&dir), b"damaged");
+
+            let first = classical();
+            assert!(lock(&node.cache).observe(list_of(&first, 1)));
+            fill(&node);
+            let extra = classical();
+            assert!(!lock(&node.cache).observe(list_of(&extra, 1)));
+            assert!(cached(&node, &first));
+
+            node.start_new_contacts().unwrap();
+            assert_eq!(node.contacts_error(), None);
+            assert_eq!(node.contacts(), Ok(vec![]));
+            let aside = std::fs::read_dir(&dir)
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .find(|p| p.to_string_lossy().contains("contacts.age.unreadable-"))
+                .expect("set aside");
+            assert_eq!(std::fs::read(aside).unwrap(), b"damaged");
+            node.mark_verified(&id, "Alice").unwrap();
+            assert!(lock(&node.cache).observe(list_of(&extra, 1)));
+            assert!(!cached(&node, &first));
+            assert!(matches!(
+                node.start_new_contacts(),
+                Err(ContactError::Other(_))
+            ));
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[test]
+        fn a_failed_start_new_keeps_the_earlier_reason() {
+            let dir = new_dir("start-fails");
+            std::fs::create_dir(contacts_file(&dir)).unwrap();
+            let node = load(&dir);
+            let why = node.contacts_error();
+            assert!(why.is_some());
+            assert!(node.start_new_contacts().is_err());
+            assert_eq!(node.contacts_error(), why);
+            assert_eq!(node.contacts(), Err(ContactError::NotLoaded));
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[test]
+        fn a_ticket_names_its_owner_without_going_online() {
+            let dir = new_dir("ticket-owner");
+            let node = load(&dir);
+            let addr = TicketAddr::from_parts(
+                &kp().public().ed25519_bytes(),
+                &[],
+                &["192.0.2.1:4433".parse().unwrap()],
+            )
+            .unwrap();
+            let root = classical();
+            let theirs = ticket_for(&addr, &creds_of(&root)).unwrap();
+            let fingerprint = root.peer_id().fingerprint();
+
+            assert_eq!(
+                node.ticket_owner(&theirs),
+                Ok(TicketOwner::Other {
+                    fingerprint: fingerprint.clone()
+                })
+            );
+            mark(&node, &root, &kp(), "Alice");
+            assert_eq!(
+                node.ticket_owner(&theirs),
+                Ok(TicketOwner::Contact {
+                    name: "Alice".into(),
+                    fingerprint
+                })
+            );
+            let ours = ticket_for(&addr, &node.creds).unwrap();
+            assert_eq!(node.ticket_owner(&ours), Ok(TicketOwner::Own));
+
+            for bad in [v2_ticket(), "not hex".to_string()] {
+                let said = node.ticket_owner(&bad).unwrap_err();
+                drain(&node);
+                node.connect(bad);
+                assert!(
+                    matches!(&drain(&node)[..], [NodeEvent::BadTicket { message }] if *message == said)
+                );
+            }
+            assert!(node.transport.try_lock().unwrap().is_none());
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[test]
+        fn a_taken_name_reports_both_fingerprints() {
+            let dir = new_dir("taken");
+            let node = load(&dir);
+            let (alice, bob) = (kp(), kp());
+            mark(&node, &alice, &kp(), "Alice");
+            node.authenticated(&auth(&bob, &kp()));
+            let taken: std::result::Result<(), ContactError> = Err(ContactError::NameTaken {
+                existing_fingerprint: alice.peer_id().fingerprint(),
+                new_fingerprint: bob.peer_id().fingerprint(),
+            });
+
+            let bytes = file_bytes(&dir);
+            assert_eq!(node.mark_verified(&peer_hex(&bob), "alice"), taken);
+            assert_eq!(file_bytes(&dir), bytes);
+
+            node.mark_verified(&peer_hex(&bob), "Bob").unwrap();
+            let bytes = file_bytes(&dir);
+            drain(&node);
+            assert_eq!(node.rename_contact(&peer_hex(&bob), "ALICE"), taken);
+            node.rename_contact(&peer_hex(&bob), " Bob ").unwrap();
+            let unknown = peer_hex(&kp());
+            assert!(matches!(
+                node.rename_contact(&unknown, "Carol"),
+                Err(ContactError::Other(_))
+            ));
+            assert!(matches!(
+                node.remove_contact(&unknown),
+                Err(ContactError::Other(_))
+            ));
+            assert_eq!(file_bytes(&dir), bytes);
+            assert!(changes(&node).is_empty());
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[test]
+        fn live_sessions_report_trust_changes() {
+            let dir = new_dir("live");
+            let node = load(&dir);
+            let (root, device) = (kp(), kp());
+            let id = peer_hex(&root);
+            let device_hex = peer_hex(&device);
+            let peer = auth(&root, &device);
+            node.authenticated(&peer);
+
+            let first = node.session_up(&peer);
+            let second = node.session_up(&peer);
+            let connected = drain(&node);
+            assert_eq!(connected.len(), 2);
+            match &connected[0] {
+                NodeEvent::PeerConnected {
+                    peer_id_hex,
+                    root_id_hex,
+                    trust,
+                    ..
+                } => {
+                    assert_eq!(peer_id_hex, &device_hex);
+                    assert_eq!(root_id_hex, &id);
+                    assert_eq!(trust, &TrustState::Unverified);
+                }
+                other => panic!("expected PeerConnected, got {other:?}"),
+            }
+
+            node.mark_verified(&id, "Alice").unwrap();
+            assert_eq!(changes(&node), [(device_hex.clone(), verified("Alice"))]);
+            drop(first);
+            node.rename_contact(&id, "Al").unwrap();
+            assert_eq!(changes(&node), [(device_hex.clone(), verified("Al"))]);
+            node.remove_contact(&id).unwrap();
+            assert_eq!(
+                changes(&node),
+                [(device_hex.clone(), TrustState::Unverified)]
+            );
+            drop(second);
+            node.mark_verified(&id, "Alice").unwrap();
+            assert!(changes(&node).is_empty());
+
+            // The same device under another root.
+            let session = node.session_up(&auth(&kp(), &device));
+            drain(&node);
+            node.rename_contact(&id, "Al").unwrap();
+            assert_eq!(changes(&node), [(device_hex.clone(), key_changed("Al"))]);
+            node.remove_contact(&id).unwrap();
+            assert_eq!(changes(&node), [(device_hex, TrustState::Unverified)]);
+            drop(session);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[test]
+        fn removal_ends_protection_but_never_for_our_own_root() {
+            let dir = new_dir("removal");
+            let node = load(&dir);
+            let (bob, carol) = (kp(), kp());
+            // A file that lists our own root as a contact.
+            let mut store = ContactStore::new(&dir, PASS).unwrap();
+            store.load().unwrap();
+            store
+                .update(|list| {
+                    list.add(node.root.public().clone(), "Me", 1)?;
+                    list.add(bob.public().clone(), "Bob", 2)
+                })
+                .unwrap();
+            drop(node);
+
+            let node = load(&dir);
+            let own = node.root.revoke_devices(1, 0, &[]).unwrap();
+            assert!(lock(&node.cache).observe(own));
+            assert!(lock(&node.cache).observe(list_of(&bob, 1)));
+            // A refused marking must not leave the root protected.
+            node.authenticated(&auth(&carol, &kp()));
+            assert!(node.mark_verified(&peer_hex(&carol), "Me").is_err());
+            assert!(lock(&node.cache).observe(list_of(&carol, 1)));
+
+            node.remove_contact(&peer_hex(&node.root)).unwrap();
+            node.remove_contact(&peer_hex(&bob)).unwrap();
+            fill(&node);
+            assert!(!cached(&node, &bob));
+            assert!(!cached(&node, &carol));
+            assert!(cached(&node, &node.root));
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 }

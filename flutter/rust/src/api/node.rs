@@ -188,6 +188,70 @@ impl Node {
         on_rt(async move { inner.send(peer_id_hex, body).await.map_err(|e| e.to_string()) }).await
     }
 
+    /// The verified contacts, in the order they were added.
+    #[frb(sync)]
+    pub fn contacts(&self) -> Result<Vec<ContactInfo>, ContactError> {
+        let list = self.inner.contacts().map_err(ContactError::from)?;
+        Ok(list.into_iter().map(ContactInfo::from).collect())
+    }
+
+    /// Why the contacts could not be loaded, if they could not.
+    #[frb(sync)]
+    pub fn contacts_error(&self) -> Option<String> {
+        self.inner.contacts_error()
+    }
+
+    /// After a failed load, set the unreadable file aside and start an empty list.
+    pub async fn start_new_contacts(&self) -> Result<(), ContactError> {
+        let inner = Arc::clone(&self.inner);
+        blocking(move || inner.start_new_contacts().map_err(ContactError::from)).await
+    }
+
+    /// Add the root `root_id_hex`, which must have authenticated since the node
+    /// was opened, as a contact. Call it only after the user compared the
+    /// safety number.
+    pub async fn mark_verified(
+        &self,
+        root_id_hex: String,
+        name: String,
+    ) -> Result<(), ContactError> {
+        let inner = Arc::clone(&self.inner);
+        blocking(move || {
+            inner
+                .mark_verified(&root_id_hex, &name)
+                .map_err(ContactError::from)
+        })
+        .await
+    }
+
+    /// Rename a contact.
+    pub async fn rename_contact(
+        &self,
+        root_id_hex: String,
+        name: String,
+    ) -> Result<(), ContactError> {
+        let inner = Arc::clone(&self.inner);
+        blocking(move || {
+            inner
+                .rename_contact(&root_id_hex, &name)
+                .map_err(ContactError::from)
+        })
+        .await
+    }
+
+    /// Remove a contact.
+    pub async fn remove_contact(&self, root_id_hex: String) -> Result<(), ContactError> {
+        let inner = Arc::clone(&self.inner);
+        blocking(move || inner.remove_contact(&root_id_hex).map_err(ContactError::from)).await
+    }
+
+    /// Whose root `ticket` names, without going online. The error is the text
+    /// `connect` reports for the same ticket.
+    #[frb(sync)]
+    pub fn ticket_owner(&self, ticket: String) -> Result<TicketOwner, String> {
+        self.inner.ticket_owner(&ticket).map(TicketOwner::from)
+    }
+
     /// Subscribe to the node's event stream. Spawns a forwarder on the runtime
     /// that pushes each event into Dart until the node is torn down.
     #[frb(sync)]
@@ -195,7 +259,7 @@ impl Node {
         let inner = Arc::clone(&self.inner);
         runtime().spawn(async move {
             while let Some(ev) = inner.next_event().await {
-                if sink.add(LatticeEvent::from(ev)).is_err() {
+                if sink.add(bridge_event(ev)).is_err() {
                     break;
                 }
             }
@@ -203,25 +267,131 @@ impl Node {
     }
 }
 
+// ===========================================================================
+// Trust and contacts
+// ===========================================================================
+
+/// How far a peer's root is trusted.
+pub enum TrustState {
+    /// The peer's root is our own root.
+    Own,
+    /// The root is a contact.
+    Verified { name: String },
+    /// This device was seen under that contact's root, now has another root.
+    KeyChanged { name: String },
+    Unverified,
+}
+
+impl From<lm::TrustState> for TrustState {
+    fn from(t: lm::TrustState) -> Self {
+        match t {
+            lm::TrustState::Own => Self::Own,
+            lm::TrustState::Verified { name } => Self::Verified { name },
+            lm::TrustState::KeyChanged { name } => Self::KeyChanged { name },
+            lm::TrustState::Unverified => Self::Unverified,
+        }
+    }
+}
+
+/// One verified contact. `verified_at` is in Unix seconds.
+pub struct ContactInfo {
+    pub root_id_hex: String,
+    pub name: String,
+    pub fingerprint: String,
+    pub verified_at: i64,
+}
+
+impl From<lm::ContactInfo> for ContactInfo {
+    fn from(c: lm::ContactInfo) -> Self {
+        Self {
+            root_id_hex: c.root_id_hex,
+            name: c.name,
+            fingerprint: c.fingerprint,
+            verified_at: i64::try_from(c.verified_at).unwrap_or(i64::MAX),
+        }
+    }
+}
+
+/// Why a contacts operation was refused or failed.
+pub enum ContactError {
+    /// Another root has this name.
+    NameTaken {
+        existing_fingerprint: String,
+        new_fingerprint: String,
+    },
+    /// The root has not authenticated since the node was opened.
+    NotAuthenticated,
+    /// The contacts could not be loaded; see `contactsError`.
+    NotLoaded,
+    /// Anything else, as text.
+    Other { message: String },
+}
+
+impl From<lm::ContactError> for ContactError {
+    fn from(e: lm::ContactError) -> Self {
+        match e {
+            lm::ContactError::NameTaken {
+                existing_fingerprint,
+                new_fingerprint,
+            } => Self::NameTaken {
+                existing_fingerprint,
+                new_fingerprint,
+            },
+            lm::ContactError::NotAuthenticated => Self::NotAuthenticated,
+            lm::ContactError::NotLoaded => Self::NotLoaded,
+            e @ lm::ContactError::Other(_) => Self::Other {
+                message: e.to_string(),
+            },
+        }
+    }
+}
+
+/// Whose root a ticket names.
+pub enum TicketOwner {
+    /// Our own root.
+    Own,
+    /// A contact's root.
+    Contact { name: String, fingerprint: String },
+    /// Any other root.
+    Other { fingerprint: String },
+}
+
+impl From<lm::TicketOwner> for TicketOwner {
+    fn from(o: lm::TicketOwner) -> Self {
+        match o {
+            lm::TicketOwner::Own => Self::Own,
+            lm::TicketOwner::Contact { name, fingerprint } => Self::Contact { name, fingerprint },
+            lm::TicketOwner::Other { fingerprint } => Self::Other { fingerprint },
+        }
+    }
+}
+
 /// Dart-facing mirror of [`lattice_mobile::NodeEvent`]. Session events'
 /// `peer_id_hex` is the peer's DEVICE PeerId (the key `send` takes); the
-/// peer's ROOT shows up only as `root_fingerprint` and in `safety_number`.
+/// peer's ROOT shows up as `root_id_hex` (the key the contact calls take),
+/// `root_fingerprint` and in `safety_number`.
 pub enum LatticeEvent {
     Listening { ticket: String },
     ListeningStopped,
-    /// An authenticated session is up (fresh or resumed). Show the peer's root
-    /// fingerprint and the safety number as unverified.
+    /// An authenticated session is up (fresh or resumed). `trust` says whether
+    /// the peer's root is a contact; the safety number is for comparing.
     PeerConnected {
         peer_id_hex: String,
         root_fingerprint: String,
         safety_number: String,
+        root_id_hex: String,
+        trust: TrustState,
     },
     /// A dropped session was resumed without re-handshaking.
     Resumed {
         peer_id_hex: String,
         root_fingerprint: String,
         safety_number: String,
+        root_id_hex: String,
+        trust: TrustState,
     },
+    /// The trust state of a connected peer changed.
+    TrustChanged { peer_id_hex: String, trust: TrustState },
     Reconnecting { peer_id_hex: String },
     Link {
         peer_id_hex: String,
@@ -249,52 +419,62 @@ pub fn max_message_bytes() -> u32 {
     lm::MAX_MESSAGE_BYTES as u32
 }
 
-impl From<NodeEvent> for LatticeEvent {
-    fn from(e: NodeEvent) -> Self {
-        match e {
-            NodeEvent::Listening { ticket } => LatticeEvent::Listening { ticket },
-            NodeEvent::ListeningStopped => LatticeEvent::ListeningStopped,
-            NodeEvent::PeerConnected {
-                peer_id_hex,
-                root_fingerprint,
-                safety_number,
-            } => LatticeEvent::PeerConnected {
-                peer_id_hex,
-                root_fingerprint,
-                safety_number,
-            },
-            NodeEvent::Resumed {
-                peer_id_hex,
-                root_fingerprint,
-                safety_number,
-            } => LatticeEvent::Resumed {
-                peer_id_hex,
-                root_fingerprint,
-                safety_number,
-            },
-            NodeEvent::Reconnecting { peer_id_hex } => LatticeEvent::Reconnecting { peer_id_hex },
-            NodeEvent::Link {
-                peer_id_hex,
-                direct,
-                rtt_ms,
-            } => LatticeEvent::Link {
-                peer_id_hex,
-                direct,
-                rtt_ms,
-            },
-            NodeEvent::Message { peer_id_hex, body } => LatticeEvent::Message { peer_id_hex, body },
-            NodeEvent::PeerDisconnected { peer_id_hex } => {
-                LatticeEvent::PeerDisconnected { peer_id_hex }
-            }
-            NodeEvent::Error { message } => LatticeEvent::Error { message },
-            NodeEvent::AuthFailed { peer_id_hex, message } => {
-                LatticeEvent::AuthFailed { peer_id_hex, message }
-            }
-            NodeEvent::VersionMismatch { peer_id_hex, message } => {
-                LatticeEvent::VersionMismatch { peer_id_hex, message }
-            }
-            NodeEvent::PeerBusy { peer_id_hex } => LatticeEvent::PeerBusy { peer_id_hex },
-            NodeEvent::BadTicket { message } => LatticeEvent::BadTicket { message },
+fn bridge_event(e: NodeEvent) -> LatticeEvent {
+    match e {
+        NodeEvent::Listening { ticket } => LatticeEvent::Listening { ticket },
+        NodeEvent::ListeningStopped => LatticeEvent::ListeningStopped,
+        NodeEvent::PeerConnected {
+            peer_id_hex,
+            root_fingerprint,
+            safety_number,
+            root_id_hex,
+            trust,
+        } => LatticeEvent::PeerConnected {
+            peer_id_hex,
+            root_fingerprint,
+            safety_number,
+            root_id_hex,
+            trust: trust.into(),
+        },
+        NodeEvent::Resumed {
+            peer_id_hex,
+            root_fingerprint,
+            safety_number,
+            root_id_hex,
+            trust,
+        } => LatticeEvent::Resumed {
+            peer_id_hex,
+            root_fingerprint,
+            safety_number,
+            root_id_hex,
+            trust: trust.into(),
+        },
+        NodeEvent::TrustChanged { peer_id_hex, trust } => LatticeEvent::TrustChanged {
+            peer_id_hex,
+            trust: trust.into(),
+        },
+        NodeEvent::Reconnecting { peer_id_hex } => LatticeEvent::Reconnecting { peer_id_hex },
+        NodeEvent::Link {
+            peer_id_hex,
+            direct,
+            rtt_ms,
+        } => LatticeEvent::Link {
+            peer_id_hex,
+            direct,
+            rtt_ms,
+        },
+        NodeEvent::Message { peer_id_hex, body } => LatticeEvent::Message { peer_id_hex, body },
+        NodeEvent::PeerDisconnected { peer_id_hex } => {
+            LatticeEvent::PeerDisconnected { peer_id_hex }
         }
+        NodeEvent::Error { message } => LatticeEvent::Error { message },
+        NodeEvent::AuthFailed { peer_id_hex, message } => {
+            LatticeEvent::AuthFailed { peer_id_hex, message }
+        }
+        NodeEvent::VersionMismatch { peer_id_hex, message } => {
+            LatticeEvent::VersionMismatch { peer_id_hex, message }
+        }
+        NodeEvent::PeerBusy { peer_id_hex } => LatticeEvent::PeerBusy { peer_id_hex },
+        NodeEvent::BadTicket { message } => LatticeEvent::BadTicket { message },
     }
 }
