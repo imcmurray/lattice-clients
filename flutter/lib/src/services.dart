@@ -48,11 +48,14 @@ class SecureStore {
   }
 }
 
-/// Biometric / device-credential gate with graceful fallback: on platforms with
-/// no biometric support (e.g. Linux desktop), [available] is false and
-/// [authenticate] simply succeeds — the keystore itself is the protection there.
+/// Biometric / device-credential gate. On a device without any authentication
+/// (e.g. Linux desktop), [available] is false and [authenticate] passes — the
+/// keystore itself is the protection there. Otherwise only a successful prompt
+/// passes.
 class AuthService {
-  final LocalAuthentication _auth = LocalAuthentication();
+  AuthService([LocalAuthentication? auth]) : _auth = auth ?? LocalAuthentication();
+
+  final LocalAuthentication _auth;
 
   Future<bool> available() async {
     try {
@@ -62,18 +65,27 @@ class AuthService {
     }
   }
 
-  Future<bool> authenticate(String reason) async {
+  /// [onFailed] runs once when the result is false for any reason other than
+  /// a cancellation by the user or the system.
+  Future<bool> authenticate(String reason, {void Function()? onFailed}) async {
+    if (!await available()) return true;
+    var passed = false;
+    var cancelled = false;
     try {
-      if (!await available()) return true;
-      return await _auth.authenticate(
+      passed = await _auth.authenticate(
         localizedReason: reason,
         biometricOnly: false,
         persistAcrossBackgrounding: true,
       );
+    } on LocalAuthException catch (e) {
+      // Only these two are cancellations; any other code is a failure.
+      cancelled = e.code == LocalAuthExceptionCode.userCanceled ||
+          e.code == LocalAuthExceptionCode.systemCanceled;
     } catch (_) {
-      // No usable auth on this platform — fall through to the keystore layer.
-      return true;
+      // Any other error is a failure too.
     }
+    if (!passed && !cancelled) onFailed?.call();
+    return passed;
   }
 }
 
