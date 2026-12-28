@@ -117,6 +117,10 @@ pub(crate) const CB_DOMAIN: &[u8] = b"lattice-net-cb-v1";
 pub(crate) const MAX_LIVE_INBOUND: usize = 8;
 /// Transport error text of a BUSY reply (dialer side).
 pub(crate) const BUSY_ERR: &str = "listener is busy";
+/// Start of the transport error text when `accept_within` runs out of time.
+pub(crate) const ACCEPT_TIMEOUT_ERR: &str = "accept timed out after";
+/// Start of the transport error text when a negotiation runs out of time.
+pub(crate) const NEGOTIATION_TIMEOUT_ERR: &str = "negotiation timed out after";
 
 /// Lock a std mutex, recovering the data if another thread panicked. Callers
 /// must never hold the guard across an `.await`.
@@ -772,7 +776,7 @@ pub(crate) async fn negotiate_accept_tracked<C: Connection>(
         // leaves it false.
         Ok(r) => r,
         Err(_) => Err(Error::Transport(format!(
-            "negotiation timed out after {limit:?}"
+            "{NEGOTIATION_TIMEOUT_ERR} {limit:?}"
         ))),
     }
 }
@@ -1013,7 +1017,7 @@ pub(crate) async fn negotiate_dial_within_tracked<C: Connection>(
         // `resumed` is only set true right before an `Ok` return.
         Ok(r) => r,
         Err(_) => Err(Error::Transport(format!(
-            "negotiation timed out after {limit:?}"
+            "{NEGOTIATION_TIMEOUT_ERR} {limit:?}"
         ))),
     }
 }
@@ -1039,8 +1043,22 @@ where
     match tokio::time::timeout(limit, fut).await {
         Ok(r) => r,
         Err(_) => Err(Error::Transport(format!(
-            "accept timed out after {limit:?}"
+            "{ACCEPT_TIMEOUT_ERR} {limit:?}"
         ))),
+    }
+}
+
+/// Log once at info level if `e` is a setup step that ran out of time; returns
+/// whether it was.
+pub(crate) fn log_if_timed_out(e: &Error) -> bool {
+    match e {
+        Error::Transport(m)
+            if m.starts_with(ACCEPT_TIMEOUT_ERR) || m.starts_with(NEGOTIATION_TIMEOUT_ERR) =>
+        {
+            log::info!("incoming connection closed: {m}");
+            true
+        }
+        _ => false,
     }
 }
 
@@ -1226,6 +1244,7 @@ pub(crate) fn classify_failure(e: &Error) -> FailureKind {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::limits::test_log::{capture, lines};
     use lattice::identity::MAX_REVOKED;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -2142,6 +2161,54 @@ mod tests {
     }
 
     // ---- negotiation timeouts, busy reply ----
+
+    #[tokio::test(start_paused = true)]
+    async fn silent_negotiation_keeps_its_text_and_is_logged() {
+        capture();
+        let sessions: Sessions = Mutex::new(KeptSessions::new());
+        let (_dial, listen) = pair().await;
+        let (me, c) = (creds(), cache());
+        let r = accept_within_limit(listen, &me, &sessions, &c, &bnd(), NEGOTIATION_TIMEOUT).await;
+        let Err(e) = r else {
+            panic!("a silent dialer was accepted");
+        };
+        assert!(
+            matches!(&e, Error::Transport(m) if m == "negotiation timed out after 15s"),
+            "{e}"
+        );
+        assert!(lines().is_empty());
+        assert!(log_if_timed_out(&e));
+        assert_eq!(
+            lines(),
+            ["INFO incoming connection closed: negotiation timed out after 15s"]
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn accept_timeout_keeps_its_text_and_is_logged() {
+        capture();
+        let pending = std::future::pending::<Result<()>>();
+        let e = accept_within(PROVISIONAL_HANDSHAKE_TIMEOUT, pending)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(&e, Error::Transport(m) if m == "accept timed out after 5s"),
+            "{e}"
+        );
+        assert!(log_if_timed_out(&e));
+        assert_eq!(
+            lines(),
+            ["INFO incoming connection closed: accept timed out after 5s"]
+        );
+    }
+
+    #[test]
+    fn other_errors_are_not_logged_as_timeouts() {
+        capture();
+        assert!(!log_if_timed_out(&Error::Verify("bad proof".into())));
+        assert!(!log_if_timed_out(&Error::Transport(BUSY_ERR.into())));
+        assert!(lines().is_empty());
+    }
 
     #[test]
     fn negotiation_constants() {

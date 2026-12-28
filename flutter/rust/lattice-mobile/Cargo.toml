@@ -19,9 +19,14 @@ crate-type = ["cdylib", "staticlib", "lib"]
 lattice = { path = "../../../../Lattice/crates/lattice", features = ["iroh"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "io-util"] }
 hex = "0.4"
+log = "0.4"
 # age 0.11 to match Lattice's own at-rest format; zeroize to wipe the mnemonic.
 age = "0.11"
 zeroize = "1"
+
+[dev-dependencies]
+# Paused time in tests.
+tokio = { version = "1", features = ["test-util"] }
 
 # flutter_rust_bridge codegen layer is added in M1 once the host facade is green:
 # flutter_rust_bridge = "2"
