@@ -45,9 +45,11 @@
 mod contacts;
 mod flood;
 mod limits;
+mod relays;
 mod wire;
 
 use std::collections::HashMap;
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -1184,6 +1186,7 @@ impl LatticeNode {
             flood::FloodGuard::new(flood::MonotonicClock::new(), wire::listener_limits()),
         ));
         let busy = Arc::new(Semaphore::new(wire::MAX_BUSY_REPLIES));
+        let relays = Arc::new(relays::RelayServers::new(relays::configured_hosts()));
         loop {
             let incoming = match t.accept_incoming().await {
                 Ok(i) => i,
@@ -1193,12 +1196,15 @@ impl LatticeNode {
                     break;
                 }
             };
-            let src = wire::source_key(incoming.remote_source());
-            let (node, guard_task, busy_task, t_task) = (
+            let source = incoming.remote_source();
+            let from = wire::direct_ip(&source);
+            let src = wire::source_key(source);
+            let (node, guard_task, busy_task, t_task, relays_task) = (
                 Arc::clone(&self),
                 Arc::clone(&guard),
                 Arc::clone(&busy),
                 Arc::clone(&t),
+                Arc::clone(&relays),
             );
             let events_tx = self.events_tx.clone();
             // On refusal `incoming` (owned by the unused closure) is dropped,
@@ -1211,8 +1217,17 @@ impl LatticeNode {
                     let _ = events_tx.send(NodeEvent::Error { message: line });
                 },
                 move |slot| async move {
-                    node.accept_task(incoming, slot, src, guard_task, busy_task, t_task)
-                        .await
+                    node.accept_task(
+                        incoming,
+                        slot,
+                        src,
+                        from,
+                        guard_task,
+                        busy_task,
+                        t_task,
+                        relays_task,
+                    )
+                    .await
                 },
             );
         }
@@ -1220,15 +1235,19 @@ impl LatticeNode {
 
     /// One admitted inbound attempt: bounded `finish`, per-endpoint admission,
     /// slot classification, then dispatch (negotiate, busy reply, or drop).
-    /// The pending-accept slot is held until this returns.
+    /// The pending-accept slot is held until this returns, except that a failed
+    /// handshake releases it before being reported.
+    #[allow(clippy::too_many_arguments)]
     async fn accept_task(
         self: Arc<Self>,
         incoming: IncomingConn,
         slot: flood::Slot,
         src: SourceKey,
+        from: Option<IpAddr>,
         guard: Arc<std::sync::Mutex<ListenGuard>>,
         busy: Arc<Semaphore>,
         t: Arc<IrohTransport>,
+        relays: Arc<relays::RelayServers>,
     ) {
         let limit = match slot.kind() {
             flood::SlotKind::General => wire::NEGOTIATION_TIMEOUT,
@@ -1237,9 +1256,9 @@ impl LatticeNode {
         let conn = match wire::accept_within(limit, incoming.finish()).await {
             Ok(c) => c,
             Err(e) => {
-                wire::log_if_timed_out(&e);
-                lock(&guard).record_failure(&src, None);
-                self.note_drop(&guard, flood::DropReason::Failed);
+                // A slow address lookup must not hold the slot.
+                drop(slot);
+                self.handshake_failed(&guard, &src, from, &relays, &e).await;
                 return;
             }
         };
@@ -1269,6 +1288,26 @@ impl LatticeNode {
                 });
             }
         }
+    }
+
+    /// Log and count an incoming attempt whose handshake failed.
+    async fn handshake_failed(
+        &self,
+        guard: &std::sync::Mutex<ListenGuard>,
+        src: &SourceKey,
+        from: Option<IpAddr>,
+        relays: &relays::RelayServers,
+        e: &Error,
+    ) {
+        lock(guard).record_failure(src, None);
+        if let Some(ip) = from {
+            if relays.contains(ip).await {
+                log::debug!("late address-check packet from relay server {ip} ignored");
+                return;
+            }
+        }
+        wire::log_if_timed_out(e);
+        self.note_drop(guard, flood::DropReason::Failed);
     }
 
     /// Responder: negotiate (resume or fresh + auth exchange), run the
@@ -2917,6 +2956,172 @@ mod tests {
             assert!(!cached(&node, &carol));
             assert!(cached(&node, &node.root));
             let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    // --- failed handshakes ---------------------------------------------------
+
+    mod failed_handshakes {
+        use super::*;
+        use crate::limits::test_log::{capture, lines};
+
+        const RELAY: &str = "192.0.2.10";
+        const OTHER: &str = "198.51.100.7";
+
+        struct Setup {
+            dir: String,
+            node: Arc<LatticeNode>,
+            guard: std::sync::Mutex<ListenGuard>,
+            relays: relays::RelayServers,
+        }
+
+        impl Setup {
+            /// A loaded node with one relay; log lines are captured from here.
+            fn new(tag: &str) -> Self {
+                let dir = fresh_dir(&format!("hf-{tag}"));
+                let id = generate_identity().unwrap();
+                store_identity(&dir, &id.mnemonic, PASS).unwrap();
+                let node = LatticeNode::load(&dir, PASS).unwrap();
+                let guard = std::sync::Mutex::new(flood::FloodGuard::new(
+                    flood::MonotonicClock::new(),
+                    wire::listener_limits(),
+                ));
+                let relays = relays::RelayServers::new(vec![RELAY.into()]);
+                capture();
+                Self {
+                    dir,
+                    node,
+                    guard,
+                    relays,
+                }
+            }
+
+            /// Report `e` for an attempt from `from`, or a relayed one.
+            async fn fail(&self, from: Option<&str>, e: &Error) {
+                let from: Option<IpAddr> = from.map(|s| s.parse().unwrap());
+                let src = source_of(from);
+                self.node
+                    .handshake_failed(&self.guard, &src, from, &self.relays, e)
+                    .await;
+            }
+
+            /// The messages of the events so far, which must all be errors.
+            fn warnings(&self) -> Vec<String> {
+                let mut rx = self.node.events_rx.try_lock().expect("no other reader");
+                let rx = rx.as_mut().unwrap();
+                let got = std::iter::from_fn(|| rx.try_recv().ok())
+                    .map(|e| match e {
+                        NodeEvent::Error { message } => message,
+                        other => panic!("expected Error, got {other:?}"),
+                    })
+                    .collect();
+                got
+            }
+
+            /// Exactly one warning, counting one failed handshake.
+            fn assert_one_warning(&self) {
+                let got = self.warnings();
+                assert_eq!(got.len(), 1, "{got:?}");
+                assert!(got[0].contains("dropped 1 incoming connection(s)"), "{got:?}");
+                assert!(got[0].contains("handshake_failed=1"), "{got:?}");
+            }
+        }
+
+        impl Drop for Setup {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.dir);
+            }
+        }
+
+        fn source_of(from: Option<IpAddr>) -> SourceKey {
+            match from {
+                Some(IpAddr::V4(ip)) => SourceKey::V4(ip),
+                Some(IpAddr::V6(_)) => panic!("not used here"),
+                None => SourceKey::Relayed,
+            }
+        }
+
+        fn failure() -> Error {
+            Error::Transport("handshake failed".into())
+        }
+
+        fn debug_lines() -> Vec<String> {
+            let mut got = lines();
+            got.retain(|l| l.starts_with("DEBUG"));
+            got
+        }
+
+        async fn timeout() -> Error {
+            let pending = std::future::pending::<Result<()>>();
+            wire::accept_within(std::time::Duration::from_millis(1), pending)
+                .await
+                .unwrap_err()
+        }
+
+        #[tokio::test]
+        async fn a_relay_failure_is_one_debug_line_and_no_event() {
+            let s = Setup::new("relay");
+            s.fail(Some(RELAY), &failure()).await;
+            assert!(s.warnings().is_empty());
+            assert_eq!(
+                lines(),
+                ["DEBUG late address-check packet from relay server 192.0.2.10 ignored"]
+            );
+        }
+
+        #[tokio::test]
+        async fn a_failure_from_another_address_is_a_warning() {
+            let s = Setup::new("other");
+            s.fail(Some(OTHER), &failure()).await;
+            s.assert_one_warning();
+            assert!(debug_lines().is_empty());
+        }
+
+        #[tokio::test]
+        async fn a_relayed_failure_is_a_warning() {
+            let s = Setup::new("relayed");
+            s.fail(None, &failure()).await;
+            s.assert_one_warning();
+            assert!(debug_lines().is_empty());
+        }
+
+        #[tokio::test]
+        async fn a_relay_failure_is_not_counted_in_a_later_warning() {
+            let s = Setup::new("uncounted");
+            s.fail(Some(RELAY), &failure()).await;
+            s.fail(Some(OTHER), &failure()).await;
+            s.assert_one_warning();
+        }
+
+        #[tokio::test]
+        async fn a_timed_out_relay_failure_logs_no_info_line() {
+            let s = Setup::new("relay-timeout");
+            s.fail(Some(RELAY), &timeout().await).await;
+            assert!(lines().iter().all(|l| !l.starts_with("INFO")), "{:?}", lines());
+        }
+
+        #[tokio::test]
+        async fn a_timed_out_other_failure_keeps_its_info_line() {
+            let s = Setup::new("other-timeout");
+            s.fail(Some(OTHER), &timeout().await).await;
+            assert_eq!(
+                lines(),
+                ["INFO incoming connection closed: accept timed out after 1ms"]
+            );
+            s.assert_one_warning();
+        }
+
+        #[tokio::test]
+        async fn relay_failures_still_count_towards_a_ban() {
+            let s = Setup::new("ban");
+            for _ in 0..wire::MAX_FAILURES_BEFORE_BAN {
+                s.fail(Some(RELAY), &failure()).await;
+            }
+            let src = source_of(Some(RELAY.parse().unwrap()));
+            assert_eq!(
+                lock(&s.guard).admit_source(&src),
+                Err(flood::DropReason::SourceBanned)
+            );
         }
     }
 }

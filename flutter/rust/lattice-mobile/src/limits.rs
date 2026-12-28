@@ -139,7 +139,7 @@ pub(crate) mod test_log {
         static INSTALL: Once = Once::new();
         INSTALL.call_once(|| {
             log::set_logger(&Capture).expect("no other logger in tests");
-            log::set_max_level(log::LevelFilter::Info);
+            log::set_max_level(log::LevelFilter::Debug);
         });
         LINES.with(|lines| lines.borrow_mut().clear());
     }

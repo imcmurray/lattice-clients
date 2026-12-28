@@ -33,7 +33,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
-use std::net::Ipv4Addr;
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -1117,6 +1117,15 @@ pub(crate) fn source_key(src: IncomingSource) -> SourceKey {
             },
         },
         IncomingSource::Relayed | IncomingSource::Unknown => SourceKey::Relayed,
+    }
+}
+
+/// The sender's IP address for a direct attempt, with IPv4-mapped IPv6 given
+/// as IPv4; `None` for relayed or unknown sources.
+pub(crate) fn direct_ip(src: &IncomingSource) -> Option<IpAddr> {
+    match src {
+        IncomingSource::Direct(addr) => Some(addr.ip().to_canonical()),
+        IncomingSource::Relayed | IncomingSource::Unknown => None,
     }
 }
 
@@ -2660,6 +2669,20 @@ mod tests {
             assert!(flood::SourceKind::is_shared(&k));
         }
         assert!(!flood::SourceKind::is_shared(&a));
+    }
+
+    #[test]
+    fn direct_ip_gives_the_full_address_of_direct_sources_only() {
+        for (from, ip) in [
+            ("1.2.3.4:5", "1.2.3.4"),
+            ("[::ffff:1.2.3.4]:5", "1.2.3.4"),
+            ("[2001:db8:1:2:aaaa::1]:5", "2001:db8:1:2:aaaa::1"),
+        ] {
+            let source = IncomingSource::Direct(from.parse().unwrap());
+            assert_eq!(direct_ip(&source), Some(ip.parse().unwrap()), "{from}");
+        }
+        assert_eq!(direct_ip(&IncomingSource::Relayed), None);
+        assert_eq!(direct_ip(&IncomingSource::Unknown), None);
     }
 
     #[tokio::test]

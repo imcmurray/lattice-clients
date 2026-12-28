@@ -2133,6 +2133,7 @@ version = "0.1.0"
 dependencies = [
  "age",
  "hex",
+ "iroh",
  "lattice",
  "log",
  "tokio",
