@@ -36,6 +36,7 @@
 //! before any task is spawned.
 #![forbid(unsafe_code)]
 
+mod contacts;
 mod flood;
 mod wire;
 
