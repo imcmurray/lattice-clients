@@ -27,8 +27,8 @@
 //! synchronous sections, never across `.await`), the listener reports the
 //! dialer's claimed device id for event attribution, and several inbound peers
 //! may be live at once (`MAX_LIVE_INBOUND`) instead of a single-chat gate.
-//! The revocation cache never evicts protected roots; mobile has no store of
-//! verified peers, so only our own root is protected today.
+//! The revocation cache never evicts protected roots (the node protects our own
+//! root and its contacts' roots) and reports the lists it stores for them.
 #![cfg_attr(not(test), allow(dead_code))]
 
 use std::collections::{HashMap, HashSet};
@@ -40,6 +40,7 @@ use std::time::Duration;
 use lattice::prelude::*;
 use lattice::session::{resume_nonce, ResumeRole};
 use lattice::transport::IncomingSource;
+use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::JoinHandle;
 
 use crate::flood;
@@ -272,15 +273,20 @@ pub(crate) struct KeptPeer {
     pub auth: PeerAuth,
 }
 
-/// Bounded per-root cache of the highest-seq verified revocation list
-/// (in memory only) with least-recently-used eviction. "Use" = `observe` or
-/// `touch`; reads do not count. Protected roots are never evicted.
+/// Bounded per-root cache of the highest-seq verified revocation list with
+/// least-recently-used eviction. "Use" = `observe` or `touch`; reads do not
+/// count. Protected roots are never evicted. The cache itself is in memory;
+/// the node stores its contacts' lists and observes them again at load.
 pub(crate) struct RevocationCache {
     /// Root -> (tick of last use, list).
     lists: HashMap<PeerId, (u64, RevocationList)>,
-    /// Roots that are never evicted: our own and verified peers.
+    /// Roots that are never evicted: our own and our contacts'.
     protected: HashSet<PeerId>,
     tick: u64,
+    /// While false, nothing is evicted.
+    eviction: bool,
+    /// Told the root of each list stored for a protected root.
+    stored: Option<UnboundedSender<PeerId>>,
 }
 
 impl RevocationCache {
@@ -289,12 +295,38 @@ impl RevocationCache {
             lists: HashMap::new(),
             protected: HashSet::new(),
             tick: 0,
+            eviction: true,
+            stored: None,
         }
     }
 
     /// Never evict `root`. It need not be cached yet, and no slot is reserved.
     pub(crate) fn protect(&mut self, root: PeerId) {
         self.protected.insert(root);
+    }
+
+    /// Let `root` be evicted again. Its cached list stays.
+    pub(crate) fn unprotect(&mut self, root: &PeerId) {
+        self.protected.remove(root);
+    }
+
+    /// While off, a list for a new root is refused when the cache is full.
+    pub(crate) fn set_eviction(&mut self, on: bool) {
+        self.eviction = on;
+    }
+
+    /// Send the root of every list `observe` stores for a protected root.
+    pub(crate) fn notify_stored(&mut self, tx: UnboundedSender<PeerId>) {
+        self.stored = Some(tx);
+    }
+
+    fn notify(&self, root: &PeerId) {
+        if let Some(tx) = &self.stored {
+            if self.protected.contains(root) {
+                // The receiver is gone only when the node is.
+                let _ = tx.send(root.clone());
+            }
+        }
     }
 
     /// Mark `root` as the most recently used; no-op if it is not cached.
@@ -311,9 +343,10 @@ impl RevocationCache {
 
     /// For a cached root, replace its list if `list` supersedes it. A new root
     /// is stored, evicting the least recently used unprotected root when
-    /// `MAX_CACHED_ROOTS` are cached; if all of those are protected, nothing
-    /// changes. Returns true iff stored. The caller must only pass lists already
-    /// verified under their root.
+    /// `MAX_CACHED_ROOTS` are cached; if all of those are protected or eviction
+    /// is off, nothing changes. Returns true iff stored, and then reports a
+    /// protected root (see `notify_stored`). The caller must only pass lists
+    /// already verified under their root.
     pub(crate) fn observe(&mut self, list: RevocationList) -> bool {
         let root = list.root().clone();
         if let Some((_, cached)) = self.lists.get_mut(&root) {
@@ -322,9 +355,15 @@ impl RevocationCache {
                 *cached = list;
             }
             self.touch(&root);
+            if newer {
+                self.notify(&root);
+            }
             return newer;
         }
         if self.lists.len() >= MAX_CACHED_ROOTS {
+            if !self.eviction {
+                return false;
+            }
             let oldest = self
                 .lists
                 .iter()
@@ -337,6 +376,7 @@ impl RevocationCache {
             };
         }
         self.tick += 1;
+        self.notify(&root);
         self.lists.insert(root, (self.tick, list));
         true
     }
@@ -2926,6 +2966,59 @@ mod tests {
         assert!(cc.observe(list_of(&extra, 1)));
         assert!(cc.get(&alice_root.peer_id()).is_some());
         assert!(!cached(&cc, &others[0]));
+    }
+
+    // ---- eviction switch, unprotect, notifications ----
+
+    #[test]
+    fn eviction_off_refuses_new_roots_only() {
+        let root = classical();
+        let (mut cc, others) = full_with_oldest(&root, 1);
+        cc.set_eviction(false);
+        let extra = classical();
+        assert!(!cc.observe(list_of(&extra, 1)));
+        assert!(!cached(&cc, &extra));
+        assert!(cached(&cc, &root));
+        assert!(others.iter().all(|k| cached(&cc, k)));
+        assert_eq!(cc.len(), MAX_CACHED_ROOTS);
+        assert!(cc.observe(list_of(&root, 2)));
+        assert_eq!(cc.get(&root.peer_id()).unwrap().seq(), 2);
+
+        cc.set_eviction(true);
+        assert!(cc.observe(list_of(&extra, 1)));
+        assert!(cached(&cc, &extra));
+    }
+
+    #[test]
+    fn unprotect_lets_a_root_be_evicted_again() {
+        let root = classical();
+        let mut cc = RevocationCache::new();
+        cc.protect(root.peer_id());
+        assert!(cc.observe(list_of(&root, 1)));
+        let others = fill(&mut cc, MAX_CACHED_ROOTS - 1);
+        cc.unprotect(&root.peer_id());
+        assert!(cached(&cc, &root), "the list stays");
+        assert_next_eviction(&mut cc, &others[0], &root);
+    }
+
+    #[test]
+    fn stored_lists_of_protected_roots_are_reported() {
+        let (mine, other) = (classical(), classical());
+        let mut cc = RevocationCache::new();
+        cc.protect(mine.peer_id());
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        cc.notify_stored(tx);
+
+        assert!(cc.observe(list_of(&other, 1)));
+        assert!(rx.try_recv().is_err(), "not protected");
+        assert!(cc.observe(list_of(&mine, 2)));
+        assert_eq!(rx.try_recv().ok(), Some(mine.peer_id()));
+        assert!(!cc.observe(list_of(&mine, 2)));
+        assert!(!cc.observe(list_of(&mine, 1)));
+        assert!(rx.try_recv().is_err(), "nothing newer");
+        assert!(cc.observe(list_of(&mine, 3)));
+        assert_eq!(rx.try_recv().ok(), Some(mine.peer_id()));
+        assert!(rx.try_recv().is_err());
     }
 
     // ---- expiry policy ----

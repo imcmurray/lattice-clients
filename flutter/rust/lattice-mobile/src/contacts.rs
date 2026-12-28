@@ -4,18 +4,18 @@
 //! Plaintext layout (integers little-endian):
 //!
 //! ```text
-//! [1] ‖ count: u32 ‖ count × contact
+//! [1] ‖ count: u32 ‖ count × contact ‖ pair count: u32 ‖ pair count × pair
 //! contact = lp32(root identity) ‖ lp32(name, UTF-8) ‖ verified_at: u64 ‖ lp32(revocation list | empty)
+//! pair    = contact index: u32 ‖ device id[32]          (oldest pair first)
 //! ```
 //!
-//! Contacts are stored in the order they were added. A file that does not load
-//! is never modified, except that [`ContactStore::start_new`] renames it.
-
-// Nothing calls this module yet; the node uses it next.
-#![allow(dead_code)]
+//! Contacts are stored in the order they were added. A pair records that a
+//! device was seen under a contact's root. A file that does not load is never
+//! modified, except that [`ContactStore::start_new`] renames it.
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use lattice::prelude::*;
 use zeroize::Zeroizing;
@@ -29,6 +29,8 @@ const FORMAT_VERSION: u8 = 1;
 pub(crate) const MAX_CONTACTS: usize = 200;
 /// Longest name, in `char`s, after trimming.
 pub(crate) const MAX_NAME_CHARS: usize = 64;
+/// Most (contact, device) pairs a list holds.
+pub(crate) const MAX_DEVICES: usize = 256;
 
 /// One verified contact.
 #[derive(Clone)]
@@ -143,6 +145,8 @@ fn take_array<'a, const N: usize>(rest: &mut &'a [u8]) -> Result<[u8; N]> {
 #[derive(Clone, Default)]
 pub(crate) struct ContactList {
     contacts: Vec<Contact>,
+    /// (contact root, device id), oldest first. Every root is a contact.
+    devices: Vec<(PeerId, [u8; 32])>,
 }
 
 impl ContactList {
@@ -185,7 +189,37 @@ impl ContactList {
     pub(crate) fn remove(&mut self, root: &PeerId) -> ContactsResult<()> {
         let i = self.position(root)?;
         self.contacts.remove(i);
+        self.devices.retain(|(r, _)| r != root);
         Ok(())
+    }
+
+    /// Remember that `device` was seen under the contact `root`. At
+    /// [`MAX_DEVICES`] the oldest pair is dropped. False (no change) if `root`
+    /// is no contact or the pair is known.
+    pub(crate) fn note_device(&mut self, root: &PeerId, device: &PeerId) -> bool {
+        if self.get(root).is_none() || self.has_device(root, device) {
+            return false;
+        }
+        if self.devices.len() >= MAX_DEVICES {
+            self.devices.remove(0);
+        }
+        self.devices.push((root.clone(), device.0));
+        true
+    }
+
+    pub(crate) fn has_device(&self, root: &PeerId, device: &PeerId) -> bool {
+        self.devices
+            .iter()
+            .any(|(r, d)| r == root && *d == device.0)
+    }
+
+    /// The contact most recently paired with `device`, other than `root`.
+    pub(crate) fn device_contact(&self, device: &PeerId, root: &PeerId) -> Option<&Contact> {
+        self.devices
+            .iter()
+            .rev()
+            .find(|(r, d)| *d == device.0 && r != root)
+            .and_then(|(r, _)| self.get(r))
     }
 
     /// Keep `list` for the contact it names, if it verifies under that
@@ -219,6 +253,14 @@ impl ContactList {
             let revocation = c.revocation.as_ref().map(|l| l.to_bytes());
             push_lp32(&mut v, revocation.as_deref().unwrap_or_default());
         }
+        v.extend_from_slice(&(self.devices.len() as u32).to_le_bytes());
+        for (root, device) in &self.devices {
+            let i = self
+                .position(root)
+                .expect("every device pair belongs to a contact");
+            v.extend_from_slice(&(i as u32).to_le_bytes());
+            v.extend_from_slice(device);
+        }
         v
     }
 
@@ -237,6 +279,13 @@ impl ContactList {
         let mut list = Self::default();
         for _ in 0..count {
             list.decode_contact(&mut rest)?;
+        }
+        let pairs = u32::from_le_bytes(take_array(&mut rest)?) as usize;
+        if pairs > MAX_DEVICES {
+            return Err(invalid("too many device pairs"));
+        }
+        for _ in 0..pairs {
+            list.decode_pair(&mut rest)?;
         }
         if !rest.is_empty() {
             return Err(invalid("trailing bytes"));
@@ -295,6 +344,23 @@ impl ContactList {
         Ok(())
     }
 
+    /// Decode one device pair off `rest` and append it.
+    fn decode_pair(&mut self, rest: &mut &[u8]) -> Result<()> {
+        let i = u32::from_le_bytes(take_array(rest)?) as usize;
+        let device: [u8; 32] = take_array(rest)?;
+        let root = self
+            .contacts
+            .get(i)
+            .ok_or_else(|| invalid("a device pair names no contact"))?
+            .root
+            .peer_id();
+        if self.devices.iter().any(|(r, d)| *r == root && *d == device) {
+            return Err(invalid("a device pair appears twice"));
+        }
+        self.devices.push((root, device));
+        Ok(())
+    }
+
     fn position(&self, root: &PeerId) -> ContactsResult<usize> {
         self.contacts
             .iter()
@@ -321,7 +387,7 @@ impl ContactList {
 /// What a [`ContactStore`] holds.
 enum State {
     NotLoaded,
-    Loaded(ContactList),
+    Loaded(Arc<ContactList>),
     Failed,
 }
 
@@ -348,40 +414,61 @@ impl ContactStore {
     pub(crate) fn load(&mut self) -> ContactsResult<()> {
         self.state = State::Failed;
         let list = self.read()?;
-        self.state = State::Loaded(list);
+        self.state = State::Loaded(Arc::new(list));
         Ok(())
     }
 
-    pub(crate) fn contacts(&self) -> ContactsResult<&[Contact]> {
-        Ok(self.loaded()?.contacts())
+    /// The loaded list, or None.
+    pub(crate) fn list(&self) -> Option<Arc<ContactList>> {
+        match &self.state {
+            State::Loaded(list) => Some(Arc::clone(list)),
+            State::NotLoaded | State::Failed => None,
+        }
     }
 
-    pub(crate) fn add(&mut self, root: PublicIdentity, name: &str, now: u64) -> ContactsResult<()> {
-        let mut next = self.loaded()?.clone();
-        next.add(root, name, now)?;
-        self.commit(next)
-    }
-
-    pub(crate) fn rename(&mut self, root: &PeerId, name: &str) -> ContactsResult<()> {
-        let mut next = self.loaded()?.clone();
-        next.rename(root, name)?;
-        self.commit(next)
-    }
-
-    pub(crate) fn remove(&mut self, root: &PeerId) -> ContactsResult<()> {
-        let mut next = self.loaded()?.clone();
-        next.remove(root)?;
-        self.commit(next)
-    }
-
-    /// See [`ContactList::set_revocation`]; `Ok(false)` writes nothing.
-    pub(crate) fn set_revocation(&mut self, list: RevocationList) -> ContactsResult<bool> {
-        let mut next = self.loaded()?.clone();
-        if !next.set_revocation(list) {
+    /// Apply `f` to a copy and commit it with one write. True iff the file was
+    /// written; a copy whose plaintext equals the current one is not written.
+    pub(crate) fn update(
+        &mut self,
+        f: impl FnOnce(&mut ContactList) -> ContactsResult<()>,
+    ) -> ContactsResult<bool> {
+        let current = self.loaded()?;
+        let mut next = current.clone();
+        f(&mut next)?;
+        if *next.to_bytes() == *current.to_bytes() {
             return Ok(false);
         }
         self.commit(next)?;
         Ok(true)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn contacts(&self) -> ContactsResult<&[Contact]> {
+        Ok(self.loaded()?.contacts())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn add(&mut self, root: PublicIdentity, name: &str, now: u64) -> ContactsResult<()> {
+        self.update(|next| next.add(root, name, now)).map(drop)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn rename(&mut self, root: &PeerId, name: &str) -> ContactsResult<()> {
+        self.update(|next| next.rename(root, name)).map(drop)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn remove(&mut self, root: &PeerId) -> ContactsResult<()> {
+        self.update(|next| next.remove(root)).map(drop)
+    }
+
+    /// See [`ContactList::set_revocation`]; `Ok(false)` writes nothing.
+    #[cfg(test)]
+    pub(crate) fn set_revocation(&mut self, list: RevocationList) -> ContactsResult<bool> {
+        self.update(|next| {
+            next.set_revocation(list);
+            Ok(())
+        })
     }
 
     /// After a failed load, rename the file to `contacts.age.unreadable-<now>`
@@ -409,7 +496,7 @@ impl ContactStore {
                 let _ = dir.sync_all(); // best effort: persist the rename
             }
         }
-        self.state = State::Loaded(ContactList::default());
+        self.state = State::Loaded(Arc::default());
         Ok(())
     }
 
@@ -439,7 +526,7 @@ impl ContactStore {
         }
         let ciphertext = encrypt(&self.passphrase, &next.to_bytes())?;
         write_file_0600(&self.path, &ciphertext, WriteMode::Replace)?;
-        self.state = State::Loaded(next);
+        self.state = State::Loaded(Arc::new(next));
         Ok(())
     }
 }
@@ -514,6 +601,7 @@ mod tests {
         for r in records {
             v.extend_from_slice(r);
         }
+        v.extend_from_slice(&0u32.to_le_bytes()); // no device pairs
         v
     }
 
@@ -579,7 +667,7 @@ mod tests {
         assert!(refused(&trailing).contains("trailing bytes"));
         assert!(refused(&plaintext(1, 201, &[])).contains("too many contacts"));
         refused(&plaintext(1, 3, &records));
-        assert!(refused(&plaintext(1, 1, &records)).contains("trailing bytes"));
+        refused(&plaintext(1, 1, &records));
         refused(&plaintext(1, 1, &[u32::MAX.to_le_bytes().to_vec()]));
     }
 
@@ -1018,6 +1106,121 @@ mod tests {
         assert!(matches!(s.start_new(42), Err(ContactsError::Store(_))));
         assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 0);
         assert_not_loaded(&mut s);
+    }
+
+    // --- device pairs --------------------------------------------------------
+
+    fn dev(n: u16) -> PeerId {
+        let mut b = [0u8; 32];
+        b[..2].copy_from_slice(&n.to_le_bytes());
+        PeerId(b)
+    }
+
+    #[test]
+    fn pairs_are_limited_and_the_oldest_is_dropped() {
+        assert_eq!(MAX_DEVICES, 256);
+        let (mut list, a, _) = two();
+        let a = a.peer_id();
+        assert!(!list.note_device(&kp().peer_id(), &dev(0)), "no contact");
+        for n in 0..MAX_DEVICES as u16 {
+            assert!(list.note_device(&a, &dev(n)));
+        }
+        let before = list.to_bytes();
+        assert!(!list.note_device(&a, &dev(0)), "known pair");
+        assert_eq!(*list.to_bytes(), *before);
+
+        assert!(list.note_device(&a, &dev(256)));
+        assert!(!list.has_device(&a, &dev(0)));
+        assert!(list.has_device(&a, &dev(1)));
+        assert!(list.has_device(&a, &dev(256)));
+
+        let back = ContactList::from_bytes(&list.to_bytes()).unwrap();
+        assert_eq!(*back.to_bytes(), *list.to_bytes());
+        assert!(!back.has_device(&a, &dev(0)));
+        assert!(back.has_device(&a, &dev(256)));
+    }
+
+    #[test]
+    fn the_newest_pair_names_the_device_and_removal_drops_pairs() {
+        let (mut list, a, b) = two();
+        let c = kp();
+        list.add(public(&c), "Carol", 30).unwrap();
+        let (a, b, c) = (a.peer_id(), b.peer_id(), c.peer_id());
+        let other = kp().peer_id();
+        assert!(list.device_contact(&dev(1), &other).is_none());
+        assert!(list.note_device(&a, &dev(1)));
+        assert!(list.note_device(&b, &dev(1)));
+        assert!(list.note_device(&c, &dev(2)));
+
+        let name = |root: &PeerId| {
+            list.device_contact(&dev(1), root)
+                .map(|contact| contact.name.clone())
+        };
+        assert_eq!(name(&other).as_deref(), Some("Bob"));
+        assert_eq!(name(&a).as_deref(), Some("Bob"));
+        assert_eq!(name(&b).as_deref(), Some("Alice"));
+
+        // Removing the first contact shifts the indexes of the others.
+        list.remove(&a).unwrap();
+        let back = ContactList::from_bytes(&list.to_bytes()).unwrap();
+        assert!(!back.has_device(&a, &dev(1)));
+        assert!(back.has_device(&b, &dev(1)));
+        assert!(back.has_device(&c, &dev(2)));
+        assert!(!back.has_device(&b, &dev(2)));
+        assert!(back.device_contact(&dev(1), &b).is_none());
+    }
+
+    #[test]
+    fn bad_pairs_are_refused() {
+        let a = kp();
+        let records = [record(&a.public().to_bytes(), b"Alice", b"")];
+        let build = |count: u32, pairs: &[(u32, u16)]| {
+            let mut v = plaintext(1, 1, &records);
+            v.truncate(v.len() - 4); // the helper's pair count
+            v.extend_from_slice(&count.to_le_bytes());
+            for (index, device) in pairs {
+                v.extend_from_slice(&index.to_le_bytes());
+                v.extend_from_slice(&dev(*device).0);
+            }
+            v
+        };
+        let many: Vec<(u32, u16)> = (0..257).map(|n| (0, n)).collect();
+        assert!(ContactList::from_bytes(&build(256, &many[..256])).is_ok());
+        assert!(refused(&build(257, &many)).contains("too many device pairs"));
+        assert!(refused(&build(1, &[(1, 0)])).contains("names no contact"));
+        assert!(refused(&build(2, &[(0, 7), (0, 7)])).contains("appears twice"));
+        refused(&build(2, &[(0, 7)]));
+        assert!(refused(&build(0, &[(0, 7)])).contains("trailing bytes"));
+
+        let good = build(2, &[(0, 1), (0, 2)]);
+        assert!(ContactList::from_bytes(&good).is_ok());
+        for n in 0..good.len() {
+            assert!(ContactList::from_bytes(&good[..n]).is_err(), "length {n}");
+        }
+    }
+
+    #[test]
+    fn update_writes_once_and_only_changes() {
+        let dir = TempDir::new("update");
+        let a = kp();
+        let id = a.peer_id();
+        let mut s = dir.loaded();
+        assert!(s.update(|l| l.add(public(&a), "Alice", 1)).unwrap());
+        let path = dir.file(CONTACTS_FILE);
+        let before = std::fs::read(&path).unwrap();
+
+        assert!(!s.update(|_| Ok(())).unwrap());
+        assert!(!s.update(|l| l.rename(&id, " Alice ")).unwrap());
+        assert!(s.update(|l| l.rename(&id, "")).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+
+        assert!(s
+            .update(|l| {
+                assert!(l.note_device(&id, &dev(1)));
+                Ok(())
+            })
+            .unwrap());
+        assert!(dir.loaded().list().unwrap().has_device(&id, &dev(1)));
     }
 
     #[test]

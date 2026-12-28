@@ -195,7 +195,10 @@ impl Node {
         let inner = Arc::clone(&self.inner);
         runtime().spawn(async move {
             while let Some(ev) = inner.next_event().await {
-                if sink.add(LatticeEvent::from(ev)).is_err() {
+                let Some(ev) = bridge_event(ev) else {
+                    continue;
+                };
+                if sink.add(ev).is_err() {
                     break;
                 }
             }
@@ -249,52 +252,54 @@ pub fn max_message_bytes() -> u32 {
     lm::MAX_MESSAGE_BYTES as u32
 }
 
-impl From<NodeEvent> for LatticeEvent {
-    fn from(e: NodeEvent) -> Self {
-        match e {
-            NodeEvent::Listening { ticket } => LatticeEvent::Listening { ticket },
-            NodeEvent::ListeningStopped => LatticeEvent::ListeningStopped,
-            NodeEvent::PeerConnected {
-                peer_id_hex,
-                root_fingerprint,
-                safety_number,
-            } => LatticeEvent::PeerConnected {
-                peer_id_hex,
-                root_fingerprint,
-                safety_number,
-            },
-            NodeEvent::Resumed {
-                peer_id_hex,
-                root_fingerprint,
-                safety_number,
-            } => LatticeEvent::Resumed {
-                peer_id_hex,
-                root_fingerprint,
-                safety_number,
-            },
-            NodeEvent::Reconnecting { peer_id_hex } => LatticeEvent::Reconnecting { peer_id_hex },
-            NodeEvent::Link {
-                peer_id_hex,
-                direct,
-                rtt_ms,
-            } => LatticeEvent::Link {
-                peer_id_hex,
-                direct,
-                rtt_ms,
-            },
-            NodeEvent::Message { peer_id_hex, body } => LatticeEvent::Message { peer_id_hex, body },
-            NodeEvent::PeerDisconnected { peer_id_hex } => {
-                LatticeEvent::PeerDisconnected { peer_id_hex }
-            }
-            NodeEvent::Error { message } => LatticeEvent::Error { message },
-            NodeEvent::AuthFailed { peer_id_hex, message } => {
-                LatticeEvent::AuthFailed { peer_id_hex, message }
-            }
-            NodeEvent::VersionMismatch { peer_id_hex, message } => {
-                LatticeEvent::VersionMismatch { peer_id_hex, message }
-            }
-            NodeEvent::PeerBusy { peer_id_hex } => LatticeEvent::PeerBusy { peer_id_hex },
-            NodeEvent::BadTicket { message } => LatticeEvent::BadTicket { message },
+/// The Dart event for `e`, or `None` if Dart has no event for it.
+fn bridge_event(e: NodeEvent) -> Option<LatticeEvent> {
+    Some(match e {
+        NodeEvent::Listening { ticket } => LatticeEvent::Listening { ticket },
+        NodeEvent::ListeningStopped => LatticeEvent::ListeningStopped,
+        NodeEvent::PeerConnected {
+            peer_id_hex,
+            root_fingerprint,
+            safety_number,
+            ..
+        } => LatticeEvent::PeerConnected {
+            peer_id_hex,
+            root_fingerprint,
+            safety_number,
+        },
+        NodeEvent::Resumed {
+            peer_id_hex,
+            root_fingerprint,
+            safety_number,
+            ..
+        } => LatticeEvent::Resumed {
+            peer_id_hex,
+            root_fingerprint,
+            safety_number,
+        },
+        NodeEvent::TrustChanged { .. } => return None,
+        NodeEvent::Reconnecting { peer_id_hex } => LatticeEvent::Reconnecting { peer_id_hex },
+        NodeEvent::Link {
+            peer_id_hex,
+            direct,
+            rtt_ms,
+        } => LatticeEvent::Link {
+            peer_id_hex,
+            direct,
+            rtt_ms,
+        },
+        NodeEvent::Message { peer_id_hex, body } => LatticeEvent::Message { peer_id_hex, body },
+        NodeEvent::PeerDisconnected { peer_id_hex } => {
+            LatticeEvent::PeerDisconnected { peer_id_hex }
         }
-    }
+        NodeEvent::Error { message } => LatticeEvent::Error { message },
+        NodeEvent::AuthFailed { peer_id_hex, message } => {
+            LatticeEvent::AuthFailed { peer_id_hex, message }
+        }
+        NodeEvent::VersionMismatch { peer_id_hex, message } => {
+            LatticeEvent::VersionMismatch { peer_id_hex, message }
+        }
+        NodeEvent::PeerBusy { peer_id_hex } => LatticeEvent::PeerBusy { peer_id_hex },
+        NodeEvent::BadTicket { message } => LatticeEvent::BadTicket { message },
+    })
 }
