@@ -55,7 +55,8 @@ class BootstrapGate extends ConsumerWidget {
     final child = switch (stage) {
       StageLoading() => const _Splash(),
       StageOnboarding() => const OnboardingFlow(),
-      StageLocked(:final biometric) => UnlockScreen(biometric: biometric),
+      StageLocked(:final biometric, :final failed) =>
+        UnlockScreen(biometric: biometric, failed: failed),
       StageUnlocked(:final identity) => DashboardScreen(identity: identity),
       StageError(:final message) => _ErrorScreen(message: message),
     };
