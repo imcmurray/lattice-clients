@@ -44,6 +44,7 @@
 
 mod contacts;
 mod flood;
+mod limits;
 mod wire;
 
 use std::collections::HashMap;
@@ -1235,7 +1236,8 @@ impl LatticeNode {
         };
         let conn = match wire::accept_within(limit, incoming.finish()).await {
             Ok(c) => c,
-            Err(_) => {
+            Err(e) => {
+                wire::log_if_timed_out(&e);
                 lock(&guard).record_failure(&src, None);
                 self.note_drop(&guard, flood::DropReason::Failed);
                 return;
@@ -1288,6 +1290,7 @@ impl LatticeNode {
         let (auth, cs) = match res {
             Ok(x) => x,
             Err(e) => {
+                wire::log_if_timed_out(&e);
                 lock(&guard).record_failure(&src, Some(&ep));
                 let peer_id_hex = claimed.map(|p| hex::encode(p.0)).unwrap_or_default();
                 return match classify_failure(&e) {
@@ -1311,7 +1314,7 @@ impl LatticeNode {
         if resumed {
             self.emit_resumed(&auth);
         }
-        if let Some(session) = self.run_session(&auth, cs).await {
+        if let Some(session) = self.run_session(&auth, cs, true).await {
             // Keep for a future resume (least recently used are evicted).
             let _evicted = lock(&self.kept).insert(auth.device.peer_id(), KeptPeer { session, auth });
         }
@@ -1392,7 +1395,7 @@ impl LatticeNode {
         if resumed {
             self.emit_resumed(&auth);
         }
-        let recovered = self.run_session(&auth, cs).await;
+        let recovered = self.run_session(&auth, cs, false).await;
         *kept = recovered.map(|session| KeptPeer { session, auth });
         Ok(peer_id_hex)
     }
@@ -1475,11 +1478,13 @@ impl LatticeNode {
     /// into events while this task encrypts outbound messages from the peer's
     /// channel. The ratchet is shared behind a brief-hold mutex.
     /// Returns the recovered [`SecureSession`] (if the ratchet survived the drop
-    /// intact) so the caller can resume it on the next connection.
+    /// intact) so the caller can resume it on the next connection. An `inbound`
+    /// session is also closed when it is idle or stalled (see `limits`).
     async fn run_session(
         &self,
         auth: &PeerAuth,
         cs: ConnectedSession<IrohConn>,
+        inbound: bool,
     ) -> Option<SecureSession> {
         let key = auth.device.peer_id().0;
         let hex = hex::encode(key);
@@ -1511,13 +1516,23 @@ impl LatticeNode {
         };
 
         let lost = Arc::new(Notify::new());
+        let activity = Arc::new(limits::Activity::new());
         let reader = {
+            let activity = Arc::clone(&activity);
             let secure = Arc::clone(&secure);
             let lost = Arc::clone(&lost);
             let events_tx = self.events_tx.clone();
             let hex = hex.clone();
             runtime().spawn(async move {
-                while let Ok(frame) = read_frame(&mut recv).await {
+                loop {
+                    let read = if inbound {
+                        limits::read_frame_within_limits(&mut recv, &activity)
+                            .await
+                            .ok()
+                    } else {
+                        read_frame(&mut recv).await.ok()
+                    };
+                    let Some(frame) = read else { break };
                     let opened = secure.lock().await.open(&frame);
                     match opened {
                         Ok(pt) => {
@@ -1546,9 +1561,16 @@ impl LatticeNode {
                             Ok(f) => f,
                             Err(e) => { self.emit_err(format!("encrypt: {e}")); break; }
                         };
-                        if write_frame(&mut send, &frame).await.is_err() {
+                        // A peer that stops reading must not keep us from
+                        // seeing that the reader ended.
+                        let written = tokio::select! {
+                            r = write_frame(&mut send, &frame) => r,
+                            _ = lost.notified() => break,
+                        };
+                        if written.is_err() {
                             break;
                         }
+                        activity.touch();
                     }
                     None => break,
                 },
@@ -2091,6 +2113,124 @@ mod tests {
             assert!(node.dial_task.try_lock().unwrap().is_none(), "no dial loop started");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // --- two nodes over the real transport -----------------------------------
+
+    /// The first event of `node` that `pick` takes; fails if the session ends.
+    /// `step` names what is being waited for.
+    async fn event_of<T>(
+        node: &LatticeNode,
+        step: &str,
+        pick: impl Fn(NodeEvent) -> Option<T>,
+    ) -> T {
+        // Shown if the test fails, also by the overall timeout.
+        eprintln!("step: {step}");
+        loop {
+            let event = node.next_event().await.expect("stream open");
+            match &event {
+                NodeEvent::PeerDisconnected { .. } | NodeEvent::AuthFailed { .. } => {
+                    panic!("the session failed at step \"{step}\": {event:?}")
+                }
+                // Shown if the test fails.
+                NodeEvent::Error { message } => eprintln!("node error: {message}"),
+                _ => {}
+            }
+            if let Some(found) = pick(event) {
+                return found;
+            }
+        }
+    }
+
+    async fn connected_peer(node: &LatticeNode, step: &str) -> String {
+        event_of(node, step, |e| match e {
+            NodeEvent::PeerConnected { peer_id_hex, .. } => Some(peer_id_hex),
+            _ => None,
+        })
+        .await
+    }
+
+    async fn assert_delivers(
+        step: &str,
+        from: &LatticeNode,
+        to: &LatticeNode,
+        to_id: &str,
+        body: String,
+    ) {
+        from.send(to_id.to_string(), body.clone())
+            .await
+            .unwrap_or_else(|e| panic!("send at step \"{step}\": {e}"));
+        let got = event_of(to, step, |e| match e {
+            NodeEvent::Message { body, .. } => Some(body),
+            _ => None,
+        })
+        .await;
+        assert_eq!(got.len(), body.len(), "{step}");
+        assert!(got == body, "{step}: the message changed on the way");
+    }
+
+    #[test]
+    fn two_nodes_exchange_messages() {
+        let node = |tag: &str| {
+            let dir = fresh_dir(tag);
+            let id = generate_identity().unwrap();
+            store_identity(&dir, &id.mnemonic, PASS).unwrap();
+            (LatticeNode::load(&dir, PASS).unwrap(), dir)
+        };
+        let ((listener, listener_dir), (dialer, dialer_dir)) =
+            (node("two-listener"), node("two-dialer"));
+
+        runtime().block_on(async {
+            let exchange = async {
+                listener.start_listening();
+                let ticket = event_of(&listener, "ticket", |e| match e {
+                    NodeEvent::Listening { ticket } => Some(ticket),
+                    _ => None,
+                })
+                .await;
+                dialer.connect(ticket);
+                let listener_id = connected_peer(&dialer, "dialer connects").await;
+                let dialer_id = connected_peer(&listener, "listener accepts").await;
+
+                // The listener reads what the dialer sends with the limited reader.
+                assert_delivers(
+                    "dialer to listener, short message",
+                    &dialer,
+                    &listener,
+                    &listener_id,
+                    "from the dialer".into(),
+                )
+                .await;
+                assert_delivers(
+                    "listener to dialer, short message",
+                    &listener,
+                    &dialer,
+                    &dialer_id,
+                    "from the listener".into(),
+                )
+                .await;
+                assert_delivers(
+                    "dialer to listener, largest message",
+                    &dialer,
+                    &listener,
+                    &listener_id,
+                    "x".repeat(MAX_MESSAGE_BYTES),
+                )
+                .await;
+            };
+            tokio::time::timeout(std::time::Duration::from_secs(60), exchange)
+                .await
+                .expect("the exchange finishes");
+
+            if let Some(h) = dialer.dial_task.lock().await.take() {
+                h.abort();
+            }
+            if let Some(h) = listener.listen_task.lock().await.take() {
+                h.abort();
+            }
+        });
+        let _ = std::fs::remove_dir_all(&listener_dir);
+        let _ = std::fs::remove_dir_all(&dialer_dir);
     }
 
     // --- contacts in the node ------------------------------------------------
