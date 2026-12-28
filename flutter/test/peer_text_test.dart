@@ -63,6 +63,8 @@ void main() {
         peerIdHex: peer,
         rootFingerprint: 'aaaa bbbb',
         safetyNumber: '11111 22222',
+        rootIdHex: 'r',
+        trust: TrustState.unverified(),
       )),
       isNull,
     );
@@ -71,6 +73,8 @@ void main() {
         peerIdHex: peer,
         rootFingerprint: 'aaaa bbbb',
         safetyNumber: '11111 22222',
+        rootIdHex: 'r',
+        trust: TrustState.unverified(),
       )),
       isNull,
     );

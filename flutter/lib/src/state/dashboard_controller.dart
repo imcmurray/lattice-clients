@@ -143,6 +143,8 @@ class DashboardController extends Notifier<DashboardState> {
           peerIdHex: PeerTrust(rootFingerprint: rootFingerprint, safetyNumber: safetyNumber),
         });
         _log(LogKind.signal, 'Resumed without re-handshake · ${_short(peerIdHex)}');
+      case LatticeEvent_TrustChanged():
+        break; // The cards do not show trust states yet.
       case LatticeEvent_Reconnecting(:final peerIdHex):
         _log(LogKind.info, 'Reconnecting to ${_short(peerIdHex)}…');
       case LatticeEvent_Link(:final peerIdHex, :final direct, :final rttMs):

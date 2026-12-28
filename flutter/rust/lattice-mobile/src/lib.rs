@@ -432,6 +432,17 @@ pub struct ContactInfo {
     pub verified_at: u64,
 }
 
+/// Whose root a ticket names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TicketOwner {
+    /// Our own root.
+    Own,
+    /// A contact's root.
+    Contact { name: String, fingerprint: String },
+    /// Any other root.
+    Other { fingerprint: String },
+}
+
 /// Why a contacts operation was refused or failed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ContactError {
@@ -1100,6 +1111,24 @@ impl LatticeNode {
             }
             node.emit(NodeEvent::ListeningStopped);
         });
+    }
+
+    /// Whose root `ticket` names. Nothing is dialed or bound. A ticket that
+    /// `connect` would refuse gives the text of its `BadTicket` event.
+    pub fn ticket_owner(&self, ticket: &str) -> std::result::Result<TicketOwner, String> {
+        let root = PeerId(parse_ticket(ticket).map_err(|e| err_text(&e))?.root_id);
+        if root == self.creds.root.peer_id() {
+            return Ok(TicketOwner::Own);
+        }
+        let fingerprint = root.fingerprint();
+        let list = lock(&self.book).list.clone();
+        Ok(match list.as_deref().and_then(|l| l.get(&root)) {
+            Some(c) => TicketOwner::Contact {
+                name: c.name.clone(),
+                fingerprint,
+            },
+            None => TicketOwner::Other { fingerprint },
+        })
     }
 
     /// Dial a peer by ticket and keep the session alive across drops: on a
@@ -2582,6 +2611,49 @@ mod tests {
             assert!(node.start_new_contacts().is_err());
             assert_eq!(node.contacts_error(), why);
             assert_eq!(node.contacts(), Err(ContactError::NotLoaded));
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[test]
+        fn a_ticket_names_its_owner_without_going_online() {
+            let dir = new_dir("ticket-owner");
+            let node = load(&dir);
+            let addr = TicketAddr::from_parts(
+                &kp().public().ed25519_bytes(),
+                &[],
+                &["192.0.2.1:4433".parse().unwrap()],
+            )
+            .unwrap();
+            let root = classical();
+            let theirs = ticket_for(&addr, &creds_of(&root)).unwrap();
+            let fingerprint = root.peer_id().fingerprint();
+
+            assert_eq!(
+                node.ticket_owner(&theirs),
+                Ok(TicketOwner::Other {
+                    fingerprint: fingerprint.clone()
+                })
+            );
+            mark(&node, &root, &kp(), "Alice");
+            assert_eq!(
+                node.ticket_owner(&theirs),
+                Ok(TicketOwner::Contact {
+                    name: "Alice".into(),
+                    fingerprint
+                })
+            );
+            let ours = ticket_for(&addr, &node.creds).unwrap();
+            assert_eq!(node.ticket_owner(&ours), Ok(TicketOwner::Own));
+
+            for bad in [v2_ticket(), "not hex".to_string()] {
+                let said = node.ticket_owner(&bad).unwrap_err();
+                drain(&node);
+                node.connect(bad);
+                assert!(
+                    matches!(&drain(&node)[..], [NodeEvent::BadTicket { message }] if *message == said)
+                );
+            }
+            assert!(node.transport.try_lock().unwrap().is_none());
             let _ = std::fs::remove_dir_all(&dir);
         }
 
