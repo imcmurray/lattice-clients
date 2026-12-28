@@ -45,6 +45,11 @@ Future<Harness> _screen(WidgetTester tester, FakeNode node) =>
     pumpApp(tester, node: node, home: const ContactsScreen());
 
 void main() {
+  testWidgets('a short Contacts screen starts at the top', (tester) async {
+    await _screen(tester, _two());
+    expect(tester.getTopLeft(find.byType(BackButton)).dy, lessThan(40));
+  });
+
   group('ContactsController', () {
     test('is empty without an error when the app is not unlocked', () {
       final state = _container(const StageLoading()).read(contactsProvider);

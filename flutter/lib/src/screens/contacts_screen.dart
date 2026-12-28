@@ -18,7 +18,8 @@ class ContactsScreen extends ConsumerWidget {
     final state = ref.watch(contactsProvider);
     return Scaffold(
       body: SafeArea(
-        child: Center(
+        child: Align(
+          alignment: Alignment.topCenter,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 760),
             child: SingleChildScrollView(
