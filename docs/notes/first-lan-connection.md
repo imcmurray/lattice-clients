@@ -19,8 +19,11 @@ next three in `connect timed out after 15s`. A later retry connected.
   1. **A ticket shared while offline cannot be dialed.** "Go online to share a
      ticket" makes a valid ticket but does not start accepting connections.
   2. **Android can freeze the app while it is online.** The foreground service
-     starts only after the user answers the battery question. Leaving the app
-     with the question open stops the node within seconds.
+     stopped each time the app left the screen, because of the plugin's
+     `stopWithTask` option (`flutter_foreground_task` 9.2.2). It also started
+     only after the user answered the battery question. On the emulator Android
+     froze the app about 25 s after it was left, also with the question answered.
+     An earlier version of this note named only the battery question.
 - **Not determined:** which of the two happened that day, and what stopped the
   first negotiation. Fault 1 alone cannot explain the first error, because the
   phone did accept that connection. Fault 2 gives the whole pattern, but the
@@ -82,8 +85,11 @@ The last case is the reported pattern.
 
 ## What to do next
 
-- Go online when a ticket is shared.
-- Start the foreground service before asking the battery question.
+- Done: go online when a ticket is shared.
+- Done: start the foreground service before asking the battery question, and keep
+  it running when the app leaves the screen.
+- A ticket stops working when the app that made it restarts, because the network
+  key is new at each start. Not shown to be part of this issue.
 - Consider reporting Android network changes to iroh; this needs a small addition
   in Lattice.
 - If the pattern returns, save the phone's log, including the events buffer

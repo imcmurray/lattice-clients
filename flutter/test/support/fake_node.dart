@@ -62,12 +62,16 @@ class FakeNode extends Fake implements Node {
   /// While set, contact-changing calls wait for it.
   Completer<void>? hold;
 
-  /// Ticket calls in order: `owner|ticket`, `listen`, `connect|ticket`.
+  /// Ticket calls in order: `owner|ticket`, `listen`, `connect|ticket`, `ticket`.
   final List<String> dialCalls = <String>[];
 
   /// What `ticketOwner` returns, unless [ownerThrows] is set.
   TicketOwner owner = const TicketOwner.other(fingerprint: fpB);
   Object? ownerThrows;
+
+  /// What `myTicket` returns, unless [ticketThrows] is set.
+  String ticket = 'fake-ticket';
+  Object? ticketThrows;
 
   /// Runs on each entry added to [dialCalls].
   void Function(String call)? onDialCall;
@@ -87,6 +91,14 @@ class FakeNode extends Fake implements Node {
 
   @override
   void startListening() => _record('listen');
+
+  @override
+  Future<String> myTicket() async {
+    _record('ticket');
+    final error = ticketThrows;
+    if (error != null) throw error;
+    return ticket;
+  }
 
   @override
   void connect({required String ticket}) => _record('connect|$ticket');

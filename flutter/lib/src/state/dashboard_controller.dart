@@ -273,15 +273,20 @@ class DashboardController extends Notifier<DashboardState> {
   /// dialer-only connection survives backgrounding too).
   void _syncForegroundService() {
     if (state.listening || state.peers.isNotEmpty) {
-      ForegroundService.start();
+      ForegroundService.instance.start();
     } else {
-      ForegroundService.stop();
+      ForegroundService.instance.stop();
     }
   }
 
   Future<String?> ticketForShare() async {
     final node = _node;
     if (node == null) return null;
+    // A peer can only dial the ticket while the node is listening.
+    if (!state.listening) {
+      _log(LogKind.info, 'Going online (contacting relay)…');
+      node.startListening();
+    }
     try {
       final t = await node.myTicket();
       state = state.copyWith(ticket: t);
