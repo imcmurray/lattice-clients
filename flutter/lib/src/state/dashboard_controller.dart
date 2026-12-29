@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../network_changes.dart';
 import '../peer_text.dart';
 import '../rust/api/node.dart';
 import '../services.dart';
@@ -123,6 +126,10 @@ class DashboardState {
       );
 }
 
+/// A network switch arrives as a burst of events; the node is told once, this
+/// long after the last one.
+const _networkChangeDelay = Duration(milliseconds: 500);
+
 final dashboardProvider =
     NotifierProvider<DashboardController, DashboardState>(DashboardController.new);
 
@@ -147,6 +154,19 @@ class DashboardController extends Notifier<DashboardState> {
     _node = stage.node;
     final sub = stage.node.events().listen(_onEvent);
     ref.onDispose(sub.cancel);
+    Timer? networkTimer;
+    final networkSub = ref.watch(networkChangesProvider).listen(
+      (_) {
+        networkTimer?.cancel();
+        networkTimer = Timer(_networkChangeDelay, stage.node.networkChange);
+      },
+      // An error says nothing about the network.
+      onError: (Object _) {},
+    );
+    ref.onDispose(() {
+      networkSub.cancel();
+      networkTimer?.cancel();
+    });
     // Seed the console via the returned state — `state` isn't readable until
     // build() returns, so we can't call _log() here.
     return DashboardState(
