@@ -1118,6 +1118,16 @@ impl LatticeNode {
         });
     }
 
+    /// Tell the transport that the device's network may have changed, so that it
+    /// checks its addresses and paths again. Android apps must call this: native
+    /// code cannot see the change there. Does nothing while the node is offline.
+    pub async fn network_change(&self) {
+        let transport = self.transport.lock().await.clone();
+        if let Some(t) = transport {
+            t.network_change().await;
+        }
+    }
+
     /// Whose root `ticket` names. Nothing is dialed or bound. A ticket that
     /// `connect` would refuse gives the text of its `BadTicket` event.
     pub fn ticket_owner(&self, ticket: &str) -> std::result::Result<TicketOwner, String> {
@@ -2172,6 +2182,19 @@ mod tests {
             assert!(node.transport.try_lock().unwrap().is_none(), "transport stays unbound");
             assert!(node.dial_task.try_lock().unwrap().is_none(), "no dial loop started");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Offline there is nothing to report to, and the report must not go online.
+    #[tokio::test]
+    async fn network_change_offline_binds_nothing() {
+        let dir = fresh_dir("network-change-offline");
+        let id = generate_identity().unwrap();
+        store_identity(&dir, &id.mnemonic, PASS).unwrap();
+        let node = LatticeNode::load(&dir, PASS).unwrap();
+
+        node.network_change().await;
+        assert!(node.transport.try_lock().unwrap().is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

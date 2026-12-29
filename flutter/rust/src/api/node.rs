@@ -176,6 +176,14 @@ impl Node {
         self.inner.stop_listening();
     }
 
+    /// Report that the device's network may have changed (needed on Android).
+    /// Returns at once and does nothing while the node is offline.
+    #[frb(sync)]
+    pub fn network_change(&self) {
+        let inner = Arc::clone(&self.inner);
+        runtime().spawn(async move { inner.network_change().await });
+    }
+
     /// Dial a peer by ticket (runs in the background; watch the event stream).
     #[frb(sync)]
     pub fn connect(&self, ticket: String) {
