@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lattice_node/src/services.dart';
 
@@ -331,6 +332,34 @@ void main() {
       await service.stop();
 
       expect(plugin.count('stopService'), 0);
+    });
+  });
+
+  group('task options', () {
+    // The four arguments the app sets, and nothing else.
+    ForegroundTaskOptions expected() => ForegroundTaskOptions(
+          eventAction: ForegroundTaskEventAction.nothing(),
+          autoRunOnBoot: false,
+          allowWakeLock: true,
+          allowWifiLock: true,
+        );
+
+    test('stopWithTask is left unset', () {
+      expect(ForegroundService.taskOptions().stopWithTask, isNull);
+    });
+
+    test('no boot start, wake and wifi locks, no repeating event', () {
+      final options = ForegroundService.taskOptions();
+
+      expect(options.autoRunOnBoot, isFalse);
+      expect(options.allowWakeLock, isTrue);
+      expect(options.allowWifiLock, isTrue);
+      expect(options.eventAction.toJson(),
+          ForegroundTaskEventAction.nothing().toJson());
+    });
+
+    test('every other option keeps the plugin default', () {
+      expect(ForegroundService.taskOptions().toJson(), expected().toJson());
     });
   });
 

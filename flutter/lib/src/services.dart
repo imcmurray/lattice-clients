@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -235,15 +236,20 @@ class ForegroundService {
         priority: NotificationPriority.LOW,
       ),
       iosNotificationOptions: const IOSNotificationOptions(),
-      foregroundTaskOptions: ForegroundTaskOptions(
+      foregroundTaskOptions: taskOptions(),
+    );
+  }
+
+  /// The task options [init] passes to the plugin.
+  @visibleForTesting
+  static ForegroundTaskOptions taskOptions() => ForegroundTaskOptions(
         eventAction: ForegroundTaskEventAction.nothing(),
         autoRunOnBoot: false,
         allowWakeLock: true,
         allowWifiLock: true,
-        stopWithTask: true,
-      ),
-    );
-  }
+        // No stopWithTask: it would also stop the service on every app pause.
+        // The manifest sets it, and the plugin reads that only while unset here.
+      );
 
   /// Starts the service unless it is already running. After a start, asks for
   /// the battery exemption if needed; the returned future then completes when
