@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.12.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 383260810;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -905302799;
 
 // Section: executor
 
@@ -91,6 +91,99 @@ fn wire__crate__api__node__Node_connect_impl(
                 let output_ok = Result::<_, ()>::Ok({
                     crate::api::node::Node::connect(&*api_that_guard, api_ticket);
                 })?;
+                Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__node__Node_contacts_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "Node_contacts",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Node>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, crate::api::node::ContactError>((move || {
+                let mut api_that_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_that, 0, false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_that_guard = api_that_guard.unwrap();
+                let output_ok = crate::api::node::Node::contacts(&*api_that_guard)?;
+                Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__node__Node_contacts_error_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "Node_contacts_error",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Node>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let mut api_that_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_that, 0, false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_that_guard = api_that_guard.unwrap();
+                let output_ok =
+                    Result::<_, ()>::Ok(crate::api::node::Node::contacts_error(&*api_that_guard))?;
                 Ok(output_ok)
             })())
         },
@@ -192,6 +285,68 @@ fn wire__crate__api__node__Node_fingerprint_impl(
                     Result::<_, ()>::Ok(crate::api::node::Node::fingerprint(&*api_that_guard))?;
                 Ok(output_ok)
             })())
+        },
+    )
+}
+fn wire__crate__api__node__Node_mark_verified_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "Node_mark_verified",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Node>,
+            >>::sse_decode(&mut deserializer);
+            let api_root_id_hex = <String>::sse_decode(&mut deserializer);
+            let api_name = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::node::ContactError>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok = crate::api::node::Node::mark_verified(
+                            &*api_that_guard,
+                            api_root_id_hex,
+                            api_name,
+                        )
+                        .await?;
+                        Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
         },
     )
 }
@@ -382,6 +537,128 @@ fn wire__crate__api__node__Node_peer_id_hex_impl(
         },
     )
 }
+fn wire__crate__api__node__Node_remove_contact_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "Node_remove_contact",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Node>,
+            >>::sse_decode(&mut deserializer);
+            let api_root_id_hex = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::node::ContactError>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok = crate::api::node::Node::remove_contact(
+                            &*api_that_guard,
+                            api_root_id_hex,
+                        )
+                        .await?;
+                        Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__node__Node_rename_contact_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "Node_rename_contact",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Node>,
+            >>::sse_decode(&mut deserializer);
+            let api_root_id_hex = <String>::sse_decode(&mut deserializer);
+            let api_name = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::node::ContactError>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok = crate::api::node::Node::rename_contact(
+                            &*api_that_guard,
+                            api_root_id_hex,
+                            api_name,
+                        )
+                        .await?;
+                        Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__node__Node_send_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -492,6 +769,62 @@ fn wire__crate__api__node__Node_start_listening_impl(
         },
     )
 }
+fn wire__crate__api__node__Node_start_new_contacts_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "Node_start_new_contacts",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Node>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::node::ContactError>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::api::node::Node::start_new_contacts(&*api_that_guard).await?;
+                        Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__node__Node_stop_listening_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -535,6 +868,53 @@ fn wire__crate__api__node__Node_stop_listening_impl(
                 let output_ok = Result::<_, ()>::Ok({
                     crate::api::node::Node::stop_listening(&*api_that_guard);
                 })?;
+                Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__node__Node_ticket_owner_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "Node_ticket_owner",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Node>,
+            >>::sse_decode(&mut deserializer);
+            let api_ticket = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, String>((move || {
+                let mut api_that_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_that, 0, false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_that_guard = api_that_guard.unwrap();
+                let output_ok = crate::api::node::Node::ticket_owner(&*api_that_guard, api_ticket)?;
                 Ok(output_ok)
             })())
         },
@@ -636,6 +1016,35 @@ fn wire__crate__api__node__init_app_impl(
                     Ok(output_ok)
                 })())
             }
+        },
+    )
+}
+fn wire__crate__api__node__max_message_bytes_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "max_message_bytes",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Result::<_, ()>::Ok(crate::api::node::max_message_bytes())?;
+                Ok(output_ok)
+            })())
         },
     )
 }
@@ -775,6 +1184,61 @@ impl SseDecode for bool {
     }
 }
 
+impl SseDecode for crate::api::node::ContactError {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut tag_ = <i32>::sse_decode(deserializer);
+        match tag_ {
+            0 => {
+                let mut var_existingFingerprint = <String>::sse_decode(deserializer);
+                let mut var_newFingerprint = <String>::sse_decode(deserializer);
+                return crate::api::node::ContactError::NameTaken {
+                    existing_fingerprint: var_existingFingerprint,
+                    new_fingerprint: var_newFingerprint,
+                };
+            }
+            1 => {
+                return crate::api::node::ContactError::NotAuthenticated;
+            }
+            2 => {
+                return crate::api::node::ContactError::NotLoaded;
+            }
+            3 => {
+                let mut var_message = <String>::sse_decode(deserializer);
+                return crate::api::node::ContactError::Other {
+                    message: var_message,
+                };
+            }
+            _ => {
+                unimplemented!("");
+            }
+        }
+    }
+}
+
+impl SseDecode for crate::api::node::ContactInfo {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_rootIdHex = <String>::sse_decode(deserializer);
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_fingerprint = <String>::sse_decode(deserializer);
+        let mut var_verifiedAt = <i64>::sse_decode(deserializer);
+        return crate::api::node::ContactInfo {
+            root_id_hex: var_rootIdHex,
+            name: var_name,
+            fingerprint: var_fingerprint,
+            verified_at: var_verifiedAt,
+        };
+    }
+}
+
+impl SseDecode for i64 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        deserializer.cursor.read_i64::<NativeEndian>().unwrap()
+    }
+}
+
 impl SseDecode for crate::api::node::IdentitySummary {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -801,23 +1265,47 @@ impl SseDecode for crate::api::node::LatticeEvent {
             }
             2 => {
                 let mut var_peerIdHex = <String>::sse_decode(deserializer);
+                let mut var_rootFingerprint = <String>::sse_decode(deserializer);
+                let mut var_safetyNumber = <String>::sse_decode(deserializer);
+                let mut var_rootIdHex = <String>::sse_decode(deserializer);
+                let mut var_trust = <crate::api::node::TrustState>::sse_decode(deserializer);
                 return crate::api::node::LatticeEvent::PeerConnected {
                     peer_id_hex: var_peerIdHex,
+                    root_fingerprint: var_rootFingerprint,
+                    safety_number: var_safetyNumber,
+                    root_id_hex: var_rootIdHex,
+                    trust: var_trust,
                 };
             }
             3 => {
                 let mut var_peerIdHex = <String>::sse_decode(deserializer);
+                let mut var_rootFingerprint = <String>::sse_decode(deserializer);
+                let mut var_safetyNumber = <String>::sse_decode(deserializer);
+                let mut var_rootIdHex = <String>::sse_decode(deserializer);
+                let mut var_trust = <crate::api::node::TrustState>::sse_decode(deserializer);
                 return crate::api::node::LatticeEvent::Resumed {
                     peer_id_hex: var_peerIdHex,
+                    root_fingerprint: var_rootFingerprint,
+                    safety_number: var_safetyNumber,
+                    root_id_hex: var_rootIdHex,
+                    trust: var_trust,
                 };
             }
             4 => {
+                let mut var_peerIdHex = <String>::sse_decode(deserializer);
+                let mut var_trust = <crate::api::node::TrustState>::sse_decode(deserializer);
+                return crate::api::node::LatticeEvent::TrustChanged {
+                    peer_id_hex: var_peerIdHex,
+                    trust: var_trust,
+                };
+            }
+            5 => {
                 let mut var_peerIdHex = <String>::sse_decode(deserializer);
                 return crate::api::node::LatticeEvent::Reconnecting {
                     peer_id_hex: var_peerIdHex,
                 };
             }
-            5 => {
+            6 => {
                 let mut var_peerIdHex = <String>::sse_decode(deserializer);
                 let mut var_direct = <bool>::sse_decode(deserializer);
                 let mut var_rttMs = <Option<u32>>::sse_decode(deserializer);
@@ -827,7 +1315,7 @@ impl SseDecode for crate::api::node::LatticeEvent {
                     rtt_ms: var_rttMs,
                 };
             }
-            6 => {
+            7 => {
                 let mut var_peerIdHex = <String>::sse_decode(deserializer);
                 let mut var_body = <String>::sse_decode(deserializer);
                 return crate::api::node::LatticeEvent::Message {
@@ -835,22 +1323,70 @@ impl SseDecode for crate::api::node::LatticeEvent {
                     body: var_body,
                 };
             }
-            7 => {
+            8 => {
                 let mut var_peerIdHex = <String>::sse_decode(deserializer);
                 return crate::api::node::LatticeEvent::PeerDisconnected {
                     peer_id_hex: var_peerIdHex,
                 };
             }
-            8 => {
+            9 => {
                 let mut var_message = <String>::sse_decode(deserializer);
                 return crate::api::node::LatticeEvent::Error {
                     message: var_message,
+                };
+            }
+            10 => {
+                let mut var_peerIdHex = <String>::sse_decode(deserializer);
+                let mut var_message = <String>::sse_decode(deserializer);
+                return crate::api::node::LatticeEvent::AuthFailed {
+                    peer_id_hex: var_peerIdHex,
+                    message: var_message,
+                };
+            }
+            11 => {
+                let mut var_peerIdHex = <String>::sse_decode(deserializer);
+                let mut var_message = <String>::sse_decode(deserializer);
+                return crate::api::node::LatticeEvent::VersionMismatch {
+                    peer_id_hex: var_peerIdHex,
+                    message: var_message,
+                };
+            }
+            12 => {
+                let mut var_peerIdHex = <String>::sse_decode(deserializer);
+                return crate::api::node::LatticeEvent::PeerBusy {
+                    peer_id_hex: var_peerIdHex,
+                };
+            }
+            13 => {
+                let mut var_message = <String>::sse_decode(deserializer);
+                return crate::api::node::LatticeEvent::BadTicket {
+                    message: var_message,
+                };
+            }
+            14 => {
+                let mut var_peerIdHex = <String>::sse_decode(deserializer);
+                let mut var_attempt = <u32>::sse_decode(deserializer);
+                return crate::api::node::LatticeEvent::Retrying {
+                    peer_id_hex: var_peerIdHex,
+                    attempt: var_attempt,
                 };
             }
             _ => {
                 unimplemented!("");
             }
         }
+    }
+}
+
+impl SseDecode for Vec<crate::api::node::ContactInfo> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::node::ContactInfo>::sse_decode(deserializer));
+        }
+        return ans_;
     }
 }
 
@@ -880,6 +1416,17 @@ impl SseDecode for crate::api::node::NewIdentity {
     }
 }
 
+impl SseDecode for Option<String> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<String>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<u32> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -887,6 +1434,61 @@ impl SseDecode for Option<u32> {
             return Some(<u32>::sse_decode(deserializer));
         } else {
             return None;
+        }
+    }
+}
+
+impl SseDecode for crate::api::node::TicketOwner {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut tag_ = <i32>::sse_decode(deserializer);
+        match tag_ {
+            0 => {
+                return crate::api::node::TicketOwner::Own;
+            }
+            1 => {
+                let mut var_name = <String>::sse_decode(deserializer);
+                let mut var_fingerprint = <String>::sse_decode(deserializer);
+                return crate::api::node::TicketOwner::Contact {
+                    name: var_name,
+                    fingerprint: var_fingerprint,
+                };
+            }
+            2 => {
+                let mut var_fingerprint = <String>::sse_decode(deserializer);
+                return crate::api::node::TicketOwner::Other {
+                    fingerprint: var_fingerprint,
+                };
+            }
+            _ => {
+                unimplemented!("");
+            }
+        }
+    }
+}
+
+impl SseDecode for crate::api::node::TrustState {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut tag_ = <i32>::sse_decode(deserializer);
+        match tag_ {
+            0 => {
+                return crate::api::node::TrustState::Own;
+            }
+            1 => {
+                let mut var_name = <String>::sse_decode(deserializer);
+                return crate::api::node::TrustState::Verified { name: var_name };
+            }
+            2 => {
+                let mut var_name = <String>::sse_decode(deserializer);
+                return crate::api::node::TrustState::KeyChanged { name: var_name };
+            }
+            3 => {
+                return crate::api::node::TrustState::Unverified;
+            }
+            _ => {
+                unimplemented!("");
+            }
         }
     }
 }
@@ -933,13 +1535,19 @@ fn pde_ffi_dispatcher_primary_impl(
 ) {
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
-        5 => wire__crate__api__node__Node_my_ticket_impl(port, ptr, rust_vec_len, data_len),
-        6 => wire__crate__api__node__Node_open_impl(port, ptr, rust_vec_len, data_len),
-        8 => wire__crate__api__node__Node_send_impl(port, ptr, rust_vec_len, data_len),
-        11 => wire__crate__api__node__generate_identity_impl(port, ptr, rust_vec_len, data_len),
-        13 => wire__crate__api__node__init_app_impl(port, ptr, rust_vec_len, data_len),
-        14 => wire__crate__api__node__store_identity_impl(port, ptr, rust_vec_len, data_len),
-        15 => wire__crate__api__node__summarize_mnemonic_impl(port, ptr, rust_vec_len, data_len),
+        6 => wire__crate__api__node__Node_mark_verified_impl(port, ptr, rust_vec_len, data_len),
+        8 => wire__crate__api__node__Node_my_ticket_impl(port, ptr, rust_vec_len, data_len),
+        9 => wire__crate__api__node__Node_open_impl(port, ptr, rust_vec_len, data_len),
+        11 => wire__crate__api__node__Node_remove_contact_impl(port, ptr, rust_vec_len, data_len),
+        12 => wire__crate__api__node__Node_rename_contact_impl(port, ptr, rust_vec_len, data_len),
+        13 => wire__crate__api__node__Node_send_impl(port, ptr, rust_vec_len, data_len),
+        15 => {
+            wire__crate__api__node__Node_start_new_contacts_impl(port, ptr, rust_vec_len, data_len)
+        }
+        18 => wire__crate__api__node__generate_identity_impl(port, ptr, rust_vec_len, data_len),
+        20 => wire__crate__api__node__init_app_impl(port, ptr, rust_vec_len, data_len),
+        22 => wire__crate__api__node__store_identity_impl(port, ptr, rust_vec_len, data_len),
+        23 => wire__crate__api__node__summarize_mnemonic_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -953,13 +1561,17 @@ fn pde_ffi_dispatcher_sync_impl(
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
         1 => wire__crate__api__node__Node_connect_impl(ptr, rust_vec_len, data_len),
-        2 => wire__crate__api__node__Node_events_impl(ptr, rust_vec_len, data_len),
-        3 => wire__crate__api__node__Node_fingerprint_impl(ptr, rust_vec_len, data_len),
-        4 => wire__crate__api__node__Node_mnemonic_impl(ptr, rust_vec_len, data_len),
-        7 => wire__crate__api__node__Node_peer_id_hex_impl(ptr, rust_vec_len, data_len),
-        9 => wire__crate__api__node__Node_start_listening_impl(ptr, rust_vec_len, data_len),
-        10 => wire__crate__api__node__Node_stop_listening_impl(ptr, rust_vec_len, data_len),
-        12 => wire__crate__api__node__identity_exists_impl(ptr, rust_vec_len, data_len),
+        2 => wire__crate__api__node__Node_contacts_impl(ptr, rust_vec_len, data_len),
+        3 => wire__crate__api__node__Node_contacts_error_impl(ptr, rust_vec_len, data_len),
+        4 => wire__crate__api__node__Node_events_impl(ptr, rust_vec_len, data_len),
+        5 => wire__crate__api__node__Node_fingerprint_impl(ptr, rust_vec_len, data_len),
+        7 => wire__crate__api__node__Node_mnemonic_impl(ptr, rust_vec_len, data_len),
+        10 => wire__crate__api__node__Node_peer_id_hex_impl(ptr, rust_vec_len, data_len),
+        14 => wire__crate__api__node__Node_start_listening_impl(ptr, rust_vec_len, data_len),
+        16 => wire__crate__api__node__Node_stop_listening_impl(ptr, rust_vec_len, data_len),
+        17 => wire__crate__api__node__Node_ticket_owner_impl(ptr, rust_vec_len, data_len),
+        19 => wire__crate__api__node__identity_exists_impl(ptr, rust_vec_len, data_len),
+        21 => wire__crate__api__node__max_message_bytes_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -981,6 +1593,61 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<Node>> for Node {
     }
 }
 
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::node::ContactError {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            crate::api::node::ContactError::NameTaken {
+                existing_fingerprint,
+                new_fingerprint,
+            } => [
+                0.into_dart(),
+                existing_fingerprint.into_into_dart().into_dart(),
+                new_fingerprint.into_into_dart().into_dart(),
+            ]
+            .into_dart(),
+            crate::api::node::ContactError::NotAuthenticated => [1.into_dart()].into_dart(),
+            crate::api::node::ContactError::NotLoaded => [2.into_dart()].into_dart(),
+            crate::api::node::ContactError::Other { message } => {
+                [3.into_dart(), message.into_into_dart().into_dart()].into_dart()
+            }
+            _ => {
+                unimplemented!("");
+            }
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::node::ContactError
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::node::ContactError>
+    for crate::api::node::ContactError
+{
+    fn into_into_dart(self) -> crate::api::node::ContactError {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::node::ContactInfo {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.root_id_hex.into_into_dart().into_dart(),
+            self.name.into_into_dart().into_dart(),
+            self.fingerprint.into_into_dart().into_dart(),
+            self.verified_at.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::node::ContactInfo {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::node::ContactInfo>
+    for crate::api::node::ContactInfo
+{
+    fn into_into_dart(self) -> crate::api::node::ContactInfo {
+        self
+    }
+}
 // Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::node::IdentitySummary {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
@@ -1010,38 +1677,101 @@ impl flutter_rust_bridge::IntoDart for crate::api::node::LatticeEvent {
                 [0.into_dart(), ticket.into_into_dart().into_dart()].into_dart()
             }
             crate::api::node::LatticeEvent::ListeningStopped => [1.into_dart()].into_dart(),
-            crate::api::node::LatticeEvent::PeerConnected { peer_id_hex } => {
-                [2.into_dart(), peer_id_hex.into_into_dart().into_dart()].into_dart()
-            }
-            crate::api::node::LatticeEvent::Resumed { peer_id_hex } => {
-                [3.into_dart(), peer_id_hex.into_into_dart().into_dart()].into_dart()
-            }
+            crate::api::node::LatticeEvent::PeerConnected {
+                peer_id_hex,
+                root_fingerprint,
+                safety_number,
+                root_id_hex,
+                trust,
+            } => [
+                2.into_dart(),
+                peer_id_hex.into_into_dart().into_dart(),
+                root_fingerprint.into_into_dart().into_dart(),
+                safety_number.into_into_dart().into_dart(),
+                root_id_hex.into_into_dart().into_dart(),
+                trust.into_into_dart().into_dart(),
+            ]
+            .into_dart(),
+            crate::api::node::LatticeEvent::Resumed {
+                peer_id_hex,
+                root_fingerprint,
+                safety_number,
+                root_id_hex,
+                trust,
+            } => [
+                3.into_dart(),
+                peer_id_hex.into_into_dart().into_dart(),
+                root_fingerprint.into_into_dart().into_dart(),
+                safety_number.into_into_dart().into_dart(),
+                root_id_hex.into_into_dart().into_dart(),
+                trust.into_into_dart().into_dart(),
+            ]
+            .into_dart(),
+            crate::api::node::LatticeEvent::TrustChanged { peer_id_hex, trust } => [
+                4.into_dart(),
+                peer_id_hex.into_into_dart().into_dart(),
+                trust.into_into_dart().into_dart(),
+            ]
+            .into_dart(),
             crate::api::node::LatticeEvent::Reconnecting { peer_id_hex } => {
-                [4.into_dart(), peer_id_hex.into_into_dart().into_dart()].into_dart()
+                [5.into_dart(), peer_id_hex.into_into_dart().into_dart()].into_dart()
             }
             crate::api::node::LatticeEvent::Link {
                 peer_id_hex,
                 direct,
                 rtt_ms,
             } => [
-                5.into_dart(),
+                6.into_dart(),
                 peer_id_hex.into_into_dart().into_dart(),
                 direct.into_into_dart().into_dart(),
                 rtt_ms.into_into_dart().into_dart(),
             ]
             .into_dart(),
             crate::api::node::LatticeEvent::Message { peer_id_hex, body } => [
-                6.into_dart(),
+                7.into_dart(),
                 peer_id_hex.into_into_dart().into_dart(),
                 body.into_into_dart().into_dart(),
             ]
             .into_dart(),
             crate::api::node::LatticeEvent::PeerDisconnected { peer_id_hex } => {
-                [7.into_dart(), peer_id_hex.into_into_dart().into_dart()].into_dart()
+                [8.into_dart(), peer_id_hex.into_into_dart().into_dart()].into_dart()
             }
             crate::api::node::LatticeEvent::Error { message } => {
-                [8.into_dart(), message.into_into_dart().into_dart()].into_dart()
+                [9.into_dart(), message.into_into_dart().into_dart()].into_dart()
             }
+            crate::api::node::LatticeEvent::AuthFailed {
+                peer_id_hex,
+                message,
+            } => [
+                10.into_dart(),
+                peer_id_hex.into_into_dart().into_dart(),
+                message.into_into_dart().into_dart(),
+            ]
+            .into_dart(),
+            crate::api::node::LatticeEvent::VersionMismatch {
+                peer_id_hex,
+                message,
+            } => [
+                11.into_dart(),
+                peer_id_hex.into_into_dart().into_dart(),
+                message.into_into_dart().into_dart(),
+            ]
+            .into_dart(),
+            crate::api::node::LatticeEvent::PeerBusy { peer_id_hex } => {
+                [12.into_dart(), peer_id_hex.into_into_dart().into_dart()].into_dart()
+            }
+            crate::api::node::LatticeEvent::BadTicket { message } => {
+                [13.into_dart(), message.into_into_dart().into_dart()].into_dart()
+            }
+            crate::api::node::LatticeEvent::Retrying {
+                peer_id_hex,
+                attempt,
+            } => [
+                14.into_dart(),
+                peer_id_hex.into_into_dart().into_dart(),
+                attempt.into_into_dart().into_dart(),
+            ]
+            .into_dart(),
             _ => {
                 unimplemented!("");
             }
@@ -1075,6 +1805,60 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::node::NewIdentity>
     for crate::api::node::NewIdentity
 {
     fn into_into_dart(self) -> crate::api::node::NewIdentity {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::node::TicketOwner {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            crate::api::node::TicketOwner::Own => [0.into_dart()].into_dart(),
+            crate::api::node::TicketOwner::Contact { name, fingerprint } => [
+                1.into_dart(),
+                name.into_into_dart().into_dart(),
+                fingerprint.into_into_dart().into_dart(),
+            ]
+            .into_dart(),
+            crate::api::node::TicketOwner::Other { fingerprint } => {
+                [2.into_dart(), fingerprint.into_into_dart().into_dart()].into_dart()
+            }
+            _ => {
+                unimplemented!("");
+            }
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::node::TicketOwner {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::node::TicketOwner>
+    for crate::api::node::TicketOwner
+{
+    fn into_into_dart(self) -> crate::api::node::TicketOwner {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::node::TrustState {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            crate::api::node::TrustState::Own => [0.into_dart()].into_dart(),
+            crate::api::node::TrustState::Verified { name } => {
+                [1.into_dart(), name.into_into_dart().into_dart()].into_dart()
+            }
+            crate::api::node::TrustState::KeyChanged { name } => {
+                [2.into_dart(), name.into_into_dart().into_dart()].into_dart()
+            }
+            crate::api::node::TrustState::Unverified => [3.into_dart()].into_dart(),
+            _ => {
+                unimplemented!("");
+            }
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::node::TrustState {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::node::TrustState>
+    for crate::api::node::TrustState
+{
+    fn into_into_dart(self) -> crate::api::node::TrustState {
         self
     }
 }
@@ -1128,6 +1912,52 @@ impl SseEncode for bool {
     }
 }
 
+impl SseEncode for crate::api::node::ContactError {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        match self {
+            crate::api::node::ContactError::NameTaken {
+                existing_fingerprint,
+                new_fingerprint,
+            } => {
+                <i32>::sse_encode(0, serializer);
+                <String>::sse_encode(existing_fingerprint, serializer);
+                <String>::sse_encode(new_fingerprint, serializer);
+            }
+            crate::api::node::ContactError::NotAuthenticated => {
+                <i32>::sse_encode(1, serializer);
+            }
+            crate::api::node::ContactError::NotLoaded => {
+                <i32>::sse_encode(2, serializer);
+            }
+            crate::api::node::ContactError::Other { message } => {
+                <i32>::sse_encode(3, serializer);
+                <String>::sse_encode(message, serializer);
+            }
+            _ => {
+                unimplemented!("");
+            }
+        }
+    }
+}
+
+impl SseEncode for crate::api::node::ContactInfo {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.root_id_hex, serializer);
+        <String>::sse_encode(self.name, serializer);
+        <String>::sse_encode(self.fingerprint, serializer);
+        <i64>::sse_encode(self.verified_at, serializer);
+    }
+}
+
+impl SseEncode for i64 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        serializer.cursor.write_i64::<NativeEndian>(self).unwrap();
+    }
+}
+
 impl SseEncode for crate::api::node::IdentitySummary {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -1147,16 +1977,41 @@ impl SseEncode for crate::api::node::LatticeEvent {
             crate::api::node::LatticeEvent::ListeningStopped => {
                 <i32>::sse_encode(1, serializer);
             }
-            crate::api::node::LatticeEvent::PeerConnected { peer_id_hex } => {
+            crate::api::node::LatticeEvent::PeerConnected {
+                peer_id_hex,
+                root_fingerprint,
+                safety_number,
+                root_id_hex,
+                trust,
+            } => {
                 <i32>::sse_encode(2, serializer);
                 <String>::sse_encode(peer_id_hex, serializer);
+                <String>::sse_encode(root_fingerprint, serializer);
+                <String>::sse_encode(safety_number, serializer);
+                <String>::sse_encode(root_id_hex, serializer);
+                <crate::api::node::TrustState>::sse_encode(trust, serializer);
             }
-            crate::api::node::LatticeEvent::Resumed { peer_id_hex } => {
+            crate::api::node::LatticeEvent::Resumed {
+                peer_id_hex,
+                root_fingerprint,
+                safety_number,
+                root_id_hex,
+                trust,
+            } => {
                 <i32>::sse_encode(3, serializer);
                 <String>::sse_encode(peer_id_hex, serializer);
+                <String>::sse_encode(root_fingerprint, serializer);
+                <String>::sse_encode(safety_number, serializer);
+                <String>::sse_encode(root_id_hex, serializer);
+                <crate::api::node::TrustState>::sse_encode(trust, serializer);
+            }
+            crate::api::node::LatticeEvent::TrustChanged { peer_id_hex, trust } => {
+                <i32>::sse_encode(4, serializer);
+                <String>::sse_encode(peer_id_hex, serializer);
+                <crate::api::node::TrustState>::sse_encode(trust, serializer);
             }
             crate::api::node::LatticeEvent::Reconnecting { peer_id_hex } => {
-                <i32>::sse_encode(4, serializer);
+                <i32>::sse_encode(5, serializer);
                 <String>::sse_encode(peer_id_hex, serializer);
             }
             crate::api::node::LatticeEvent::Link {
@@ -1164,27 +2019,69 @@ impl SseEncode for crate::api::node::LatticeEvent {
                 direct,
                 rtt_ms,
             } => {
-                <i32>::sse_encode(5, serializer);
+                <i32>::sse_encode(6, serializer);
                 <String>::sse_encode(peer_id_hex, serializer);
                 <bool>::sse_encode(direct, serializer);
                 <Option<u32>>::sse_encode(rtt_ms, serializer);
             }
             crate::api::node::LatticeEvent::Message { peer_id_hex, body } => {
-                <i32>::sse_encode(6, serializer);
+                <i32>::sse_encode(7, serializer);
                 <String>::sse_encode(peer_id_hex, serializer);
                 <String>::sse_encode(body, serializer);
             }
             crate::api::node::LatticeEvent::PeerDisconnected { peer_id_hex } => {
-                <i32>::sse_encode(7, serializer);
+                <i32>::sse_encode(8, serializer);
                 <String>::sse_encode(peer_id_hex, serializer);
             }
             crate::api::node::LatticeEvent::Error { message } => {
-                <i32>::sse_encode(8, serializer);
+                <i32>::sse_encode(9, serializer);
                 <String>::sse_encode(message, serializer);
+            }
+            crate::api::node::LatticeEvent::AuthFailed {
+                peer_id_hex,
+                message,
+            } => {
+                <i32>::sse_encode(10, serializer);
+                <String>::sse_encode(peer_id_hex, serializer);
+                <String>::sse_encode(message, serializer);
+            }
+            crate::api::node::LatticeEvent::VersionMismatch {
+                peer_id_hex,
+                message,
+            } => {
+                <i32>::sse_encode(11, serializer);
+                <String>::sse_encode(peer_id_hex, serializer);
+                <String>::sse_encode(message, serializer);
+            }
+            crate::api::node::LatticeEvent::PeerBusy { peer_id_hex } => {
+                <i32>::sse_encode(12, serializer);
+                <String>::sse_encode(peer_id_hex, serializer);
+            }
+            crate::api::node::LatticeEvent::BadTicket { message } => {
+                <i32>::sse_encode(13, serializer);
+                <String>::sse_encode(message, serializer);
+            }
+            crate::api::node::LatticeEvent::Retrying {
+                peer_id_hex,
+                attempt,
+            } => {
+                <i32>::sse_encode(14, serializer);
+                <String>::sse_encode(peer_id_hex, serializer);
+                <u32>::sse_encode(attempt, serializer);
             }
             _ => {
                 unimplemented!("");
             }
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::node::ContactInfo> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::node::ContactInfo>::sse_encode(item, serializer);
         }
     }
 }
@@ -1208,12 +2105,70 @@ impl SseEncode for crate::api::node::NewIdentity {
     }
 }
 
+impl SseEncode for Option<String> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <String>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<u32> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <u32>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for crate::api::node::TicketOwner {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        match self {
+            crate::api::node::TicketOwner::Own => {
+                <i32>::sse_encode(0, serializer);
+            }
+            crate::api::node::TicketOwner::Contact { name, fingerprint } => {
+                <i32>::sse_encode(1, serializer);
+                <String>::sse_encode(name, serializer);
+                <String>::sse_encode(fingerprint, serializer);
+            }
+            crate::api::node::TicketOwner::Other { fingerprint } => {
+                <i32>::sse_encode(2, serializer);
+                <String>::sse_encode(fingerprint, serializer);
+            }
+            _ => {
+                unimplemented!("");
+            }
+        }
+    }
+}
+
+impl SseEncode for crate::api::node::TrustState {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        match self {
+            crate::api::node::TrustState::Own => {
+                <i32>::sse_encode(0, serializer);
+            }
+            crate::api::node::TrustState::Verified { name } => {
+                <i32>::sse_encode(1, serializer);
+                <String>::sse_encode(name, serializer);
+            }
+            crate::api::node::TrustState::KeyChanged { name } => {
+                <i32>::sse_encode(2, serializer);
+                <String>::sse_encode(name, serializer);
+            }
+            crate::api::node::TrustState::Unverified => {
+                <i32>::sse_encode(3, serializer);
+            }
+            _ => {
+                unimplemented!("");
+            }
         }
     }
 }

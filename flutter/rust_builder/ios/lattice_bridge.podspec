@@ -44,6 +44,7 @@ A new Flutter FFI plugin project.
     # SystemConfiguration and Network frameworks; a staticlib can't propagate its
     # own cargo:rustc-link-lib directives, so Xcode must link them here. iOS uses
     # Network.framework's nw_path_monitor where macOS uses SystemConfiguration.
-    'OTHER_LDFLAGS' => '-force_load ${BUILT_PRODUCTS_DIR}/liblattice_bridge.a -framework SystemConfiguration -framework Network',
+    # libresolv provides the res_9_* functions that read the DNS configuration.
+    'OTHER_LDFLAGS' => '-force_load ${BUILT_PRODUCTS_DIR}/liblattice_bridge.a -framework SystemConfiguration -framework Network -lresolv',
   }
 end

@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+/// Use platform fonts instead of fetched ones, so that tests need no network.
+@visibleForTesting
+bool usePlatformFonts = false;
+
 /// Lattice instrument-panel palette. Two semantic accents:
 /// violet = identity / keys (static), teal = live network / signal.
 class Lx {
@@ -28,10 +32,11 @@ ThemeData latticeTheme() {
     error: Lx.danger,
     onSurface: Lx.text,
   );
-  final body = GoogleFonts.interTextTheme(base.textTheme)
+  final body = (usePlatformFonts ? base.textTheme : GoogleFonts.interTextTheme(base.textTheme))
       .apply(bodyColor: Lx.text, displayColor: Lx.text);
-  TextStyle grotesk(TextStyle? s) =>
-      GoogleFonts.spaceGrotesk(textStyle: s, fontWeight: FontWeight.w600, color: Lx.text);
+  TextStyle grotesk(TextStyle? s) => usePlatformFonts
+      ? (s ?? const TextStyle()).copyWith(fontWeight: FontWeight.w600, color: Lx.text)
+      : GoogleFonts.spaceGrotesk(textStyle: s, fontWeight: FontWeight.w600, color: Lx.text);
 
   return base.copyWith(
     colorScheme: scheme,
@@ -46,7 +51,9 @@ ThemeData latticeTheme() {
       style: FilledButton.styleFrom(
         backgroundColor: Lx.violet,
         foregroundColor: Lx.surface,
-        textStyle: GoogleFonts.spaceGrotesk(fontWeight: FontWeight.w600, fontSize: 15),
+        textStyle: usePlatformFonts
+            ? const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)
+            : GoogleFonts.spaceGrotesk(fontWeight: FontWeight.w600, fontSize: 15),
         padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
@@ -74,12 +81,20 @@ TextStyle mono({
   FontWeight weight = FontWeight.w500,
   double spacing = 0.2,
 }) =>
-    GoogleFonts.jetBrainsMono(
-      fontSize: size,
-      color: color,
-      fontWeight: weight,
-      letterSpacing: spacing,
-    );
+    usePlatformFonts
+        ? TextStyle(
+            fontFamily: 'monospace',
+            fontSize: size,
+            color: color,
+            fontWeight: weight,
+            letterSpacing: spacing,
+          )
+        : GoogleFonts.jetBrainsMono(
+            fontSize: size,
+            color: color,
+            fontWeight: weight,
+            letterSpacing: spacing,
+          );
 
 /// Group a hex string into space-separated 4-char blocks for readability.
 String groupHex(String hex, {int block = 4}) {

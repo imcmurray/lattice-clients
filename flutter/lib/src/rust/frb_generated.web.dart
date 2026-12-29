@@ -56,7 +56,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool dco_decode_bool(dynamic raw);
 
   @protected
+  TrustState dco_decode_box_autoadd_trust_state(dynamic raw);
+
+  @protected
   int dco_decode_box_autoadd_u_32(dynamic raw);
+
+  @protected
+  ContactError dco_decode_contact_error(dynamic raw);
+
+  @protected
+  ContactInfo dco_decode_contact_info(dynamic raw);
+
+  @protected
+  PlatformInt64 dco_decode_i_64(dynamic raw);
 
   @protected
   IdentitySummary dco_decode_identity_summary(dynamic raw);
@@ -65,13 +77,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LatticeEvent dco_decode_lattice_event(dynamic raw);
 
   @protected
+  List<ContactInfo> dco_decode_list_contact_info(dynamic raw);
+
+  @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
 
   @protected
   NewIdentity dco_decode_new_identity(dynamic raw);
 
   @protected
+  String? dco_decode_opt_String(dynamic raw);
+
+  @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
+
+  @protected
+  TicketOwner dco_decode_ticket_owner(dynamic raw);
+
+  @protected
+  TrustState dco_decode_trust_state(dynamic raw);
 
   @protected
   int dco_decode_u_32(dynamic raw);
@@ -118,7 +142,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool sse_decode_bool(SseDeserializer deserializer);
 
   @protected
+  TrustState sse_decode_box_autoadd_trust_state(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
+  ContactError sse_decode_contact_error(SseDeserializer deserializer);
+
+  @protected
+  ContactInfo sse_decode_contact_info(SseDeserializer deserializer);
+
+  @protected
+  PlatformInt64 sse_decode_i_64(SseDeserializer deserializer);
 
   @protected
   IdentitySummary sse_decode_identity_summary(SseDeserializer deserializer);
@@ -127,13 +163,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LatticeEvent sse_decode_lattice_event(SseDeserializer deserializer);
 
   @protected
+  List<ContactInfo> sse_decode_list_contact_info(SseDeserializer deserializer);
+
+  @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
   NewIdentity sse_decode_new_identity(SseDeserializer deserializer);
 
   @protected
+  String? sse_decode_opt_String(SseDeserializer deserializer);
+
+  @protected
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
+  TicketOwner sse_decode_ticket_owner(SseDeserializer deserializer);
+
+  @protected
+  TrustState sse_decode_trust_state(SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_32(SseDeserializer deserializer);
@@ -190,7 +238,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_bool(bool self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_trust_state(
+    TrustState self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_contact_error(ContactError self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_contact_info(ContactInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer);
 
   @protected
   void sse_encode_identity_summary(
@@ -202,6 +265,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_lattice_event(LatticeEvent self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_contact_info(
+    List<ContactInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_prim_u_8_strict(
     Uint8List self,
     SseSerializer serializer,
@@ -211,7 +280,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_new_identity(NewIdentity self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_String(String? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_ticket_owner(TicketOwner self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_trust_state(TrustState self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_32(int self, SseSerializer serializer);
