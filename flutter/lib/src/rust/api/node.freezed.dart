@@ -425,7 +425,7 @@ extension LatticeEventPatterns on LatticeEvent {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( LatticeEvent_Listening value)?  listening,TResult Function( LatticeEvent_ListeningStopped value)?  listeningStopped,TResult Function( LatticeEvent_PeerConnected value)?  peerConnected,TResult Function( LatticeEvent_Resumed value)?  resumed,TResult Function( LatticeEvent_TrustChanged value)?  trustChanged,TResult Function( LatticeEvent_Reconnecting value)?  reconnecting,TResult Function( LatticeEvent_Link value)?  link,TResult Function( LatticeEvent_Message value)?  message,TResult Function( LatticeEvent_PeerDisconnected value)?  peerDisconnected,TResult Function( LatticeEvent_Error value)?  error,TResult Function( LatticeEvent_AuthFailed value)?  authFailed,TResult Function( LatticeEvent_VersionMismatch value)?  versionMismatch,TResult Function( LatticeEvent_PeerBusy value)?  peerBusy,TResult Function( LatticeEvent_BadTicket value)?  badTicket,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( LatticeEvent_Listening value)?  listening,TResult Function( LatticeEvent_ListeningStopped value)?  listeningStopped,TResult Function( LatticeEvent_PeerConnected value)?  peerConnected,TResult Function( LatticeEvent_Resumed value)?  resumed,TResult Function( LatticeEvent_TrustChanged value)?  trustChanged,TResult Function( LatticeEvent_Reconnecting value)?  reconnecting,TResult Function( LatticeEvent_Link value)?  link,TResult Function( LatticeEvent_Message value)?  message,TResult Function( LatticeEvent_PeerDisconnected value)?  peerDisconnected,TResult Function( LatticeEvent_Error value)?  error,TResult Function( LatticeEvent_AuthFailed value)?  authFailed,TResult Function( LatticeEvent_VersionMismatch value)?  versionMismatch,TResult Function( LatticeEvent_PeerBusy value)?  peerBusy,TResult Function( LatticeEvent_BadTicket value)?  badTicket,TResult Function( LatticeEvent_Retrying value)?  retrying,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case LatticeEvent_Listening() when listening != null:
@@ -442,7 +442,8 @@ return error(_that);case LatticeEvent_AuthFailed() when authFailed != null:
 return authFailed(_that);case LatticeEvent_VersionMismatch() when versionMismatch != null:
 return versionMismatch(_that);case LatticeEvent_PeerBusy() when peerBusy != null:
 return peerBusy(_that);case LatticeEvent_BadTicket() when badTicket != null:
-return badTicket(_that);case _:
+return badTicket(_that);case LatticeEvent_Retrying() when retrying != null:
+return retrying(_that);case _:
   return orElse();
 
 }
@@ -460,7 +461,7 @@ return badTicket(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( LatticeEvent_Listening value)  listening,required TResult Function( LatticeEvent_ListeningStopped value)  listeningStopped,required TResult Function( LatticeEvent_PeerConnected value)  peerConnected,required TResult Function( LatticeEvent_Resumed value)  resumed,required TResult Function( LatticeEvent_TrustChanged value)  trustChanged,required TResult Function( LatticeEvent_Reconnecting value)  reconnecting,required TResult Function( LatticeEvent_Link value)  link,required TResult Function( LatticeEvent_Message value)  message,required TResult Function( LatticeEvent_PeerDisconnected value)  peerDisconnected,required TResult Function( LatticeEvent_Error value)  error,required TResult Function( LatticeEvent_AuthFailed value)  authFailed,required TResult Function( LatticeEvent_VersionMismatch value)  versionMismatch,required TResult Function( LatticeEvent_PeerBusy value)  peerBusy,required TResult Function( LatticeEvent_BadTicket value)  badTicket,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( LatticeEvent_Listening value)  listening,required TResult Function( LatticeEvent_ListeningStopped value)  listeningStopped,required TResult Function( LatticeEvent_PeerConnected value)  peerConnected,required TResult Function( LatticeEvent_Resumed value)  resumed,required TResult Function( LatticeEvent_TrustChanged value)  trustChanged,required TResult Function( LatticeEvent_Reconnecting value)  reconnecting,required TResult Function( LatticeEvent_Link value)  link,required TResult Function( LatticeEvent_Message value)  message,required TResult Function( LatticeEvent_PeerDisconnected value)  peerDisconnected,required TResult Function( LatticeEvent_Error value)  error,required TResult Function( LatticeEvent_AuthFailed value)  authFailed,required TResult Function( LatticeEvent_VersionMismatch value)  versionMismatch,required TResult Function( LatticeEvent_PeerBusy value)  peerBusy,required TResult Function( LatticeEvent_BadTicket value)  badTicket,required TResult Function( LatticeEvent_Retrying value)  retrying,}){
 final _that = this;
 switch (_that) {
 case LatticeEvent_Listening():
@@ -477,7 +478,8 @@ return error(_that);case LatticeEvent_AuthFailed():
 return authFailed(_that);case LatticeEvent_VersionMismatch():
 return versionMismatch(_that);case LatticeEvent_PeerBusy():
 return peerBusy(_that);case LatticeEvent_BadTicket():
-return badTicket(_that);}
+return badTicket(_that);case LatticeEvent_Retrying():
+return retrying(_that);}
 }
 /// A variant of `map` that fallback to returning `null`.
 ///
@@ -491,7 +493,7 @@ return badTicket(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( LatticeEvent_Listening value)?  listening,TResult? Function( LatticeEvent_ListeningStopped value)?  listeningStopped,TResult? Function( LatticeEvent_PeerConnected value)?  peerConnected,TResult? Function( LatticeEvent_Resumed value)?  resumed,TResult? Function( LatticeEvent_TrustChanged value)?  trustChanged,TResult? Function( LatticeEvent_Reconnecting value)?  reconnecting,TResult? Function( LatticeEvent_Link value)?  link,TResult? Function( LatticeEvent_Message value)?  message,TResult? Function( LatticeEvent_PeerDisconnected value)?  peerDisconnected,TResult? Function( LatticeEvent_Error value)?  error,TResult? Function( LatticeEvent_AuthFailed value)?  authFailed,TResult? Function( LatticeEvent_VersionMismatch value)?  versionMismatch,TResult? Function( LatticeEvent_PeerBusy value)?  peerBusy,TResult? Function( LatticeEvent_BadTicket value)?  badTicket,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( LatticeEvent_Listening value)?  listening,TResult? Function( LatticeEvent_ListeningStopped value)?  listeningStopped,TResult? Function( LatticeEvent_PeerConnected value)?  peerConnected,TResult? Function( LatticeEvent_Resumed value)?  resumed,TResult? Function( LatticeEvent_TrustChanged value)?  trustChanged,TResult? Function( LatticeEvent_Reconnecting value)?  reconnecting,TResult? Function( LatticeEvent_Link value)?  link,TResult? Function( LatticeEvent_Message value)?  message,TResult? Function( LatticeEvent_PeerDisconnected value)?  peerDisconnected,TResult? Function( LatticeEvent_Error value)?  error,TResult? Function( LatticeEvent_AuthFailed value)?  authFailed,TResult? Function( LatticeEvent_VersionMismatch value)?  versionMismatch,TResult? Function( LatticeEvent_PeerBusy value)?  peerBusy,TResult? Function( LatticeEvent_BadTicket value)?  badTicket,TResult? Function( LatticeEvent_Retrying value)?  retrying,}){
 final _that = this;
 switch (_that) {
 case LatticeEvent_Listening() when listening != null:
@@ -508,7 +510,8 @@ return error(_that);case LatticeEvent_AuthFailed() when authFailed != null:
 return authFailed(_that);case LatticeEvent_VersionMismatch() when versionMismatch != null:
 return versionMismatch(_that);case LatticeEvent_PeerBusy() when peerBusy != null:
 return peerBusy(_that);case LatticeEvent_BadTicket() when badTicket != null:
-return badTicket(_that);case _:
+return badTicket(_that);case LatticeEvent_Retrying() when retrying != null:
+return retrying(_that);case _:
   return null;
 
 }
@@ -525,7 +528,7 @@ return badTicket(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String ticket)?  listening,TResult Function()?  listeningStopped,TResult Function( String peerIdHex,  String rootFingerprint,  String safetyNumber,  String rootIdHex,  TrustState trust)?  peerConnected,TResult Function( String peerIdHex,  String rootFingerprint,  String safetyNumber,  String rootIdHex,  TrustState trust)?  resumed,TResult Function( String peerIdHex,  TrustState trust)?  trustChanged,TResult Function( String peerIdHex)?  reconnecting,TResult Function( String peerIdHex,  bool direct,  int? rttMs)?  link,TResult Function( String peerIdHex,  String body)?  message,TResult Function( String peerIdHex)?  peerDisconnected,TResult Function( String message)?  error,TResult Function( String peerIdHex,  String message)?  authFailed,TResult Function( String peerIdHex,  String message)?  versionMismatch,TResult Function( String peerIdHex)?  peerBusy,TResult Function( String message)?  badTicket,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String ticket)?  listening,TResult Function()?  listeningStopped,TResult Function( String peerIdHex,  String rootFingerprint,  String safetyNumber,  String rootIdHex,  TrustState trust)?  peerConnected,TResult Function( String peerIdHex,  String rootFingerprint,  String safetyNumber,  String rootIdHex,  TrustState trust)?  resumed,TResult Function( String peerIdHex,  TrustState trust)?  trustChanged,TResult Function( String peerIdHex)?  reconnecting,TResult Function( String peerIdHex,  bool direct,  int? rttMs)?  link,TResult Function( String peerIdHex,  String body)?  message,TResult Function( String peerIdHex)?  peerDisconnected,TResult Function( String message)?  error,TResult Function( String peerIdHex,  String message)?  authFailed,TResult Function( String peerIdHex,  String message)?  versionMismatch,TResult Function( String peerIdHex)?  peerBusy,TResult Function( String message)?  badTicket,TResult Function( String peerIdHex,  int attempt)?  retrying,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case LatticeEvent_Listening() when listening != null:
 return listening(_that.ticket);case LatticeEvent_ListeningStopped() when listeningStopped != null:
@@ -541,7 +544,8 @@ return error(_that.message);case LatticeEvent_AuthFailed() when authFailed != nu
 return authFailed(_that.peerIdHex,_that.message);case LatticeEvent_VersionMismatch() when versionMismatch != null:
 return versionMismatch(_that.peerIdHex,_that.message);case LatticeEvent_PeerBusy() when peerBusy != null:
 return peerBusy(_that.peerIdHex);case LatticeEvent_BadTicket() when badTicket != null:
-return badTicket(_that.message);case _:
+return badTicket(_that.message);case LatticeEvent_Retrying() when retrying != null:
+return retrying(_that.peerIdHex,_that.attempt);case _:
   return orElse();
 
 }
@@ -559,7 +563,7 @@ return badTicket(_that.message);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String ticket)  listening,required TResult Function()  listeningStopped,required TResult Function( String peerIdHex,  String rootFingerprint,  String safetyNumber,  String rootIdHex,  TrustState trust)  peerConnected,required TResult Function( String peerIdHex,  String rootFingerprint,  String safetyNumber,  String rootIdHex,  TrustState trust)  resumed,required TResult Function( String peerIdHex,  TrustState trust)  trustChanged,required TResult Function( String peerIdHex)  reconnecting,required TResult Function( String peerIdHex,  bool direct,  int? rttMs)  link,required TResult Function( String peerIdHex,  String body)  message,required TResult Function( String peerIdHex)  peerDisconnected,required TResult Function( String message)  error,required TResult Function( String peerIdHex,  String message)  authFailed,required TResult Function( String peerIdHex,  String message)  versionMismatch,required TResult Function( String peerIdHex)  peerBusy,required TResult Function( String message)  badTicket,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String ticket)  listening,required TResult Function()  listeningStopped,required TResult Function( String peerIdHex,  String rootFingerprint,  String safetyNumber,  String rootIdHex,  TrustState trust)  peerConnected,required TResult Function( String peerIdHex,  String rootFingerprint,  String safetyNumber,  String rootIdHex,  TrustState trust)  resumed,required TResult Function( String peerIdHex,  TrustState trust)  trustChanged,required TResult Function( String peerIdHex)  reconnecting,required TResult Function( String peerIdHex,  bool direct,  int? rttMs)  link,required TResult Function( String peerIdHex,  String body)  message,required TResult Function( String peerIdHex)  peerDisconnected,required TResult Function( String message)  error,required TResult Function( String peerIdHex,  String message)  authFailed,required TResult Function( String peerIdHex,  String message)  versionMismatch,required TResult Function( String peerIdHex)  peerBusy,required TResult Function( String message)  badTicket,required TResult Function( String peerIdHex,  int attempt)  retrying,}) {final _that = this;
 switch (_that) {
 case LatticeEvent_Listening():
 return listening(_that.ticket);case LatticeEvent_ListeningStopped():
@@ -575,7 +579,8 @@ return error(_that.message);case LatticeEvent_AuthFailed():
 return authFailed(_that.peerIdHex,_that.message);case LatticeEvent_VersionMismatch():
 return versionMismatch(_that.peerIdHex,_that.message);case LatticeEvent_PeerBusy():
 return peerBusy(_that.peerIdHex);case LatticeEvent_BadTicket():
-return badTicket(_that.message);}
+return badTicket(_that.message);case LatticeEvent_Retrying():
+return retrying(_that.peerIdHex,_that.attempt);}
 }
 /// A variant of `when` that fallback to returning `null`
 ///
@@ -589,7 +594,7 @@ return badTicket(_that.message);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String ticket)?  listening,TResult? Function()?  listeningStopped,TResult? Function( String peerIdHex,  String rootFingerprint,  String safetyNumber,  String rootIdHex,  TrustState trust)?  peerConnected,TResult? Function( String peerIdHex,  String rootFingerprint,  String safetyNumber,  String rootIdHex,  TrustState trust)?  resumed,TResult? Function( String peerIdHex,  TrustState trust)?  trustChanged,TResult? Function( String peerIdHex)?  reconnecting,TResult? Function( String peerIdHex,  bool direct,  int? rttMs)?  link,TResult? Function( String peerIdHex,  String body)?  message,TResult? Function( String peerIdHex)?  peerDisconnected,TResult? Function( String message)?  error,TResult? Function( String peerIdHex,  String message)?  authFailed,TResult? Function( String peerIdHex,  String message)?  versionMismatch,TResult? Function( String peerIdHex)?  peerBusy,TResult? Function( String message)?  badTicket,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String ticket)?  listening,TResult? Function()?  listeningStopped,TResult? Function( String peerIdHex,  String rootFingerprint,  String safetyNumber,  String rootIdHex,  TrustState trust)?  peerConnected,TResult? Function( String peerIdHex,  String rootFingerprint,  String safetyNumber,  String rootIdHex,  TrustState trust)?  resumed,TResult? Function( String peerIdHex,  TrustState trust)?  trustChanged,TResult? Function( String peerIdHex)?  reconnecting,TResult? Function( String peerIdHex,  bool direct,  int? rttMs)?  link,TResult? Function( String peerIdHex,  String body)?  message,TResult? Function( String peerIdHex)?  peerDisconnected,TResult? Function( String message)?  error,TResult? Function( String peerIdHex,  String message)?  authFailed,TResult? Function( String peerIdHex,  String message)?  versionMismatch,TResult? Function( String peerIdHex)?  peerBusy,TResult? Function( String message)?  badTicket,TResult? Function( String peerIdHex,  int attempt)?  retrying,}) {final _that = this;
 switch (_that) {
 case LatticeEvent_Listening() when listening != null:
 return listening(_that.ticket);case LatticeEvent_ListeningStopped() when listeningStopped != null:
@@ -605,7 +610,8 @@ return error(_that.message);case LatticeEvent_AuthFailed() when authFailed != nu
 return authFailed(_that.peerIdHex,_that.message);case LatticeEvent_VersionMismatch() when versionMismatch != null:
 return versionMismatch(_that.peerIdHex,_that.message);case LatticeEvent_PeerBusy() when peerBusy != null:
 return peerBusy(_that.peerIdHex);case LatticeEvent_BadTicket() when badTicket != null:
-return badTicket(_that.message);case _:
+return badTicket(_that.message);case LatticeEvent_Retrying() when retrying != null:
+return retrying(_that.peerIdHex,_that.attempt);case _:
   return null;
 
 }
@@ -1552,6 +1558,74 @@ class _$LatticeEvent_BadTicketCopyWithImpl<$Res>
   return _then(LatticeEvent_BadTicket(
 message: null == message ? _self.message : message // ignore: cast_nullable_to_non_nullable
 as String,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class LatticeEvent_Retrying extends LatticeEvent {
+  const LatticeEvent_Retrying({required this.peerIdHex, required this.attempt}): super._();
+  
+
+ final  String peerIdHex;
+ final  int attempt;
+
+/// Create a copy of LatticeEvent
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$LatticeEvent_RetryingCopyWith<LatticeEvent_Retrying> get copyWith => _$LatticeEvent_RetryingCopyWithImpl<LatticeEvent_Retrying>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is LatticeEvent_Retrying&&(identical(other.peerIdHex, peerIdHex) || other.peerIdHex == peerIdHex)&&(identical(other.attempt, attempt) || other.attempt == attempt));
+}
+
+
+@override
+int get hashCode => Object.hash(runtimeType,peerIdHex,attempt);
+
+@override
+String toString() {
+  return 'LatticeEvent.retrying(peerIdHex: $peerIdHex, attempt: $attempt)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $LatticeEvent_RetryingCopyWith<$Res> implements $LatticeEventCopyWith<$Res> {
+  factory $LatticeEvent_RetryingCopyWith(LatticeEvent_Retrying value, $Res Function(LatticeEvent_Retrying) _then) = _$LatticeEvent_RetryingCopyWithImpl;
+@useResult
+$Res call({
+ String peerIdHex, int attempt
+});
+
+
+
+
+}
+/// @nodoc
+class _$LatticeEvent_RetryingCopyWithImpl<$Res>
+    implements $LatticeEvent_RetryingCopyWith<$Res> {
+  _$LatticeEvent_RetryingCopyWithImpl(this._self, this._then);
+
+  final LatticeEvent_Retrying _self;
+  final $Res Function(LatticeEvent_Retrying) _then;
+
+/// Create a copy of LatticeEvent
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? peerIdHex = null,Object? attempt = null,}) {
+  return _then(LatticeEvent_Retrying(
+peerIdHex: null == peerIdHex ? _self.peerIdHex : peerIdHex // ignore: cast_nullable_to_non_nullable
+as String,attempt: null == attempt ? _self.attempt : attempt // ignore: cast_nullable_to_non_nullable
+as int,
   ));
 }
 

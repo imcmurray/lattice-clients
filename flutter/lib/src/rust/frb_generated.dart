@@ -1054,6 +1054,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         return LatticeEvent_PeerBusy(peerIdHex: dco_decode_String(raw[1]));
       case 13:
         return LatticeEvent_BadTicket(message: dco_decode_String(raw[1]));
+      case 14:
+        return LatticeEvent_Retrying(
+          peerIdHex: dco_decode_String(raw[1]),
+          attempt: dco_decode_u_32(raw[2]),
+        );
       default:
         throw Exception("unreachable");
     }
@@ -1374,6 +1379,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 13:
         var var_message = sse_decode_String(deserializer);
         return LatticeEvent_BadTicket(message: var_message);
+      case 14:
+        var var_peerIdHex = sse_decode_String(deserializer);
+        var var_attempt = sse_decode_u_32(deserializer);
+        return LatticeEvent_Retrying(
+          peerIdHex: var_peerIdHex,
+          attempt: var_attempt,
+        );
       default:
         throw UnimplementedError('');
     }
@@ -1728,6 +1740,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case LatticeEvent_BadTicket(message: final message):
         sse_encode_i_32(13, serializer);
         sse_encode_String(message, serializer);
+      case LatticeEvent_Retrying(
+        peerIdHex: final peerIdHex,
+        attempt: final attempt,
+      ):
+        sse_encode_i_32(14, serializer);
+        sse_encode_String(peerIdHex, serializer);
+        sse_encode_u_32(attempt, serializer);
     }
   }
 

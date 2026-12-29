@@ -241,6 +241,12 @@ sealed class LatticeEvent with _$LatticeEvent {
   /// `connect` got a malformed or old-version ticket; nothing was dialed.
   const factory LatticeEvent.badTicket({required String message}) =
       LatticeEvent_BadTicket;
+
+  /// A dial ran out of time; attempt number `attempt` follows after the backoff.
+  const factory LatticeEvent.retrying({
+    required String peerIdHex,
+    required int attempt,
+  }) = LatticeEvent_Retrying;
 }
 
 /// A freshly generated identity — mnemonic shown once, then stored.

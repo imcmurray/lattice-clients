@@ -27,6 +27,9 @@ String otherKeyText(String name) => 'This is not the key you verified for $name'
 /// The console line for a dialed ticket that names a contact's root.
 String ticketFromText(String name) => 'Ticket from $name';
 
+/// The console line while a dial keeps running out of time.
+String retryText(int attempt) => 'Still looking for a route, try $attempt';
+
 /// The warning for a contact's device that now uses a different key.
 String keyChangedText(String name) =>
     'This device was verified as $name, but now uses a different key. Do not '

@@ -1363,6 +1363,14 @@ impl SseDecode for crate::api::node::LatticeEvent {
                     message: var_message,
                 };
             }
+            14 => {
+                let mut var_peerIdHex = <String>::sse_decode(deserializer);
+                let mut var_attempt = <u32>::sse_decode(deserializer);
+                return crate::api::node::LatticeEvent::Retrying {
+                    peer_id_hex: var_peerIdHex,
+                    attempt: var_attempt,
+                };
+            }
             _ => {
                 unimplemented!("");
             }
@@ -1755,6 +1763,15 @@ impl flutter_rust_bridge::IntoDart for crate::api::node::LatticeEvent {
             crate::api::node::LatticeEvent::BadTicket { message } => {
                 [13.into_dart(), message.into_into_dart().into_dart()].into_dart()
             }
+            crate::api::node::LatticeEvent::Retrying {
+                peer_id_hex,
+                attempt,
+            } => [
+                14.into_dart(),
+                peer_id_hex.into_into_dart().into_dart(),
+                attempt.into_into_dart().into_dart(),
+            ]
+            .into_dart(),
             _ => {
                 unimplemented!("");
             }
@@ -2043,6 +2060,14 @@ impl SseEncode for crate::api::node::LatticeEvent {
             crate::api::node::LatticeEvent::BadTicket { message } => {
                 <i32>::sse_encode(13, serializer);
                 <String>::sse_encode(message, serializer);
+            }
+            crate::api::node::LatticeEvent::Retrying {
+                peer_id_hex,
+                attempt,
+            } => {
+                <i32>::sse_encode(14, serializer);
+                <String>::sse_encode(peer_id_hex, serializer);
+                <u32>::sse_encode(attempt, serializer);
             }
             _ => {
                 unimplemented!("");

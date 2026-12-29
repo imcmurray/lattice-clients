@@ -115,6 +115,16 @@ void main() {
     expect(t, contains('old ticket version 2'));
   });
 
+  test('retryText names the attempt', () {
+    expect(retryText(3), 'Still looking for a route, try 3');
+  });
+
+  test('a retry is not a failure text', () {
+    expect(
+        failureText(const LatticeEvent.retrying(peerIdHex: peer, attempt: 2)),
+        isNull);
+  });
+
   test('the four failure texts are distinct', () {
     final texts = <String?>[
       failureText(const LatticeEvent.authFailed(peerIdHex: peer, message: 'm')),
