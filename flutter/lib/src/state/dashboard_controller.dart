@@ -282,6 +282,11 @@ class DashboardController extends Notifier<DashboardState> {
   Future<String?> ticketForShare() async {
     final node = _node;
     if (node == null) return null;
+    // A peer can only dial the ticket while the node is listening.
+    if (!state.listening) {
+      _log(LogKind.info, 'Going online (contacting relay)…');
+      node.startListening();
+    }
     try {
       final t = await node.myTicket();
       state = state.copyWith(ticket: t);

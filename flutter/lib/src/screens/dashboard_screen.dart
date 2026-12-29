@@ -101,7 +101,7 @@ class DashboardScreen extends ConsumerWidget {
                                     listening: state.listening,
                                     onToggle: ctrl.toggleListen,
                                     onShowTicket: () =>
-                                        _showTicket(context, ctrl, state.ticket),
+                                        _showTicket(context, ctrl, state.listening ? state.ticket : null),
                                     onShowContacts: () => Navigator.of(context).push<void>(
                                       MaterialPageRoute(
                                           builder: (_) => const ContactsScreen()),
