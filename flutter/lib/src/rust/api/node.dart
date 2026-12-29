@@ -8,8 +8,8 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'node.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `blocking`, `on_rt`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`
+// These functions are ignored because they are not marked as `pub`: `blocking`, `bridge_event`, `on_rt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`
 
 /// Generate a brand-new PQ-hybrid identity (not yet persisted).
 Future<NewIdentity> generateIdentity() =>
@@ -34,17 +34,31 @@ Future<IdentitySummary> storeIdentity({
 bool identityExists({required String dir}) =>
     RustLib.instance.api.crateApiNodeIdentityExists(dir: dir);
 
+/// Max outgoing message size in UTF-8 bytes (for the UI's pre-check).
+int maxMessageBytes() => RustLib.instance.api.crateApiNodeMaxMessageBytes();
+
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Node>>
 abstract class Node implements RustOpaqueInterface {
   /// Dial a peer by ticket (runs in the background; watch the event stream).
   void connect({required String ticket});
 
+  /// The verified contacts, in the order they were added.
+  List<ContactInfo> contacts();
+
+  /// Why the contacts could not be loaded, if they could not.
+  String? contactsError();
+
   /// Subscribe to the node's event stream. Spawns a forwarder on the runtime
   /// that pushes each event into Dart until the node is torn down.
   Stream<LatticeEvent> events();
 
-  /// Short, comparable fingerprint of the PeerId.
+  /// The ROOT fingerprint (10 groups of 4 hex) — what peers compare out of band.
   String fingerprint();
+
+  /// Add the root `root_id_hex`, which must have authenticated since the node
+  /// was opened, as a contact. Call it only after the user compared the
+  /// safety number.
+  Future<void> markVerified({required String rootIdHex, required String name});
 
   /// The 24-word backup mnemonic — gate behind biometric + explicit intent.
   String mnemonic();
@@ -60,20 +74,86 @@ abstract class Node implements RustOpaqueInterface {
         passphrase: passphrase,
       );
 
-  /// This node's stable PeerId, hex-encoded.
+  /// This node's stable ROOT PeerId, hex-encoded.
   String peerIdHex();
 
-  /// Send a UTF-8 message to a connected peer (by hex PeerId).
+  /// Remove a contact.
+  Future<void> removeContact({required String rootIdHex});
+
+  /// Rename a contact.
+  Future<void> renameContact({required String rootIdHex, required String name});
+
+  /// Send a UTF-8 message to a connected peer (by its DEVICE PeerId hex, as in events).
   Future<void> send({required String peerIdHex, required String body});
 
   /// Go online + accept connections; emits a `Listening` event with the ticket.
   void startListening();
 
+  /// After a failed load, set the unreadable file aside and start an empty list.
+  Future<void> startNewContacts();
+
   /// Stop accepting new connections; emits `ListeningStopped`.
   void stopListening();
+
+  /// Whose root `ticket` names, without going online. The error is the text
+  /// `connect` reports for the same ticket.
+  TicketOwner ticketOwner({required String ticket});
 }
 
-/// Public, non-secret summary of an identity.
+@freezed
+sealed class ContactError with _$ContactError implements FrbException {
+  const ContactError._();
+
+  /// Another root has this name.
+  const factory ContactError.nameTaken({
+    required String existingFingerprint,
+    required String newFingerprint,
+  }) = ContactError_NameTaken;
+
+  /// The root has not authenticated since the node was opened.
+  const factory ContactError.notAuthenticated() = ContactError_NotAuthenticated;
+
+  /// The contacts could not be loaded; see `contactsError`.
+  const factory ContactError.notLoaded() = ContactError_NotLoaded;
+
+  /// Anything else, as text.
+  const factory ContactError.other({required String message}) =
+      ContactError_Other;
+}
+
+/// One verified contact. `verified_at` is in Unix seconds.
+class ContactInfo {
+  final String rootIdHex;
+  final String name;
+  final String fingerprint;
+  final PlatformInt64 verifiedAt;
+
+  const ContactInfo({
+    required this.rootIdHex,
+    required this.name,
+    required this.fingerprint,
+    required this.verifiedAt,
+  });
+
+  @override
+  int get hashCode =>
+      rootIdHex.hashCode ^
+      name.hashCode ^
+      fingerprint.hashCode ^
+      verifiedAt.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ContactInfo &&
+          runtimeType == other.runtimeType &&
+          rootIdHex == other.rootIdHex &&
+          name == other.name &&
+          fingerprint == other.fingerprint &&
+          verifiedAt == other.verifiedAt;
+}
+
+/// Public, non-secret summary of an identity: the ROOT PeerId and ROOT fingerprint.
 class IdentitySummary {
   final String peerIdHex;
   final String fingerprint;
@@ -99,10 +179,31 @@ sealed class LatticeEvent with _$LatticeEvent {
   const factory LatticeEvent.listening({required String ticket}) =
       LatticeEvent_Listening;
   const factory LatticeEvent.listeningStopped() = LatticeEvent_ListeningStopped;
-  const factory LatticeEvent.peerConnected({required String peerIdHex}) =
-      LatticeEvent_PeerConnected;
-  const factory LatticeEvent.resumed({required String peerIdHex}) =
-      LatticeEvent_Resumed;
+
+  /// An authenticated session is up (fresh or resumed). `trust` says whether
+  /// the peer's root is a contact; the safety number is for comparing.
+  const factory LatticeEvent.peerConnected({
+    required String peerIdHex,
+    required String rootFingerprint,
+    required String safetyNumber,
+    required String rootIdHex,
+    required TrustState trust,
+  }) = LatticeEvent_PeerConnected;
+
+  /// A dropped session was resumed without re-handshaking.
+  const factory LatticeEvent.resumed({
+    required String peerIdHex,
+    required String rootFingerprint,
+    required String safetyNumber,
+    required String rootIdHex,
+    required TrustState trust,
+  }) = LatticeEvent_Resumed;
+
+  /// The trust state of a connected peer changed.
+  const factory LatticeEvent.trustChanged({
+    required String peerIdHex,
+    required TrustState trust,
+  }) = LatticeEvent_TrustChanged;
   const factory LatticeEvent.reconnecting({required String peerIdHex}) =
       LatticeEvent_Reconnecting;
   const factory LatticeEvent.link({
@@ -118,9 +219,38 @@ sealed class LatticeEvent with _$LatticeEvent {
       LatticeEvent_PeerDisconnected;
   const factory LatticeEvent.error({required String message}) =
       LatticeEvent_Error;
+
+  /// The peer failed authentication (forged handshake, bad resume proof,
+  /// bad certificate chain, identity/ticket mismatch) — distinct from a
+  /// generic connect error.
+  const factory LatticeEvent.authFailed({
+    required String peerIdHex,
+    required String message,
+  }) = LatticeEvent_AuthFailed;
+
+  /// The peer runs an incompatible Lattice wire version (not retried).
+  const factory LatticeEvent.versionMismatch({
+    required String peerIdHex,
+    required String message,
+  }) = LatticeEvent_VersionMismatch;
+
+  /// The listener replied busy; the dialer retries with backoff.
+  const factory LatticeEvent.peerBusy({required String peerIdHex}) =
+      LatticeEvent_PeerBusy;
+
+  /// `connect` got a malformed or old-version ticket; nothing was dialed.
+  const factory LatticeEvent.badTicket({required String message}) =
+      LatticeEvent_BadTicket;
+
+  /// A dial ran out of time; attempt number `attempt` follows after the backoff.
+  const factory LatticeEvent.retrying({
+    required String peerIdHex,
+    required int attempt,
+  }) = LatticeEvent_Retrying;
 }
 
 /// A freshly generated identity — mnemonic shown once, then stored.
+/// `peer_id_hex` is the ROOT PeerId; `fingerprint` the ROOT fingerprint.
 class NewIdentity {
   final String mnemonic;
   final String peerIdHex;
@@ -144,4 +274,39 @@ class NewIdentity {
           mnemonic == other.mnemonic &&
           peerIdHex == other.peerIdHex &&
           fingerprint == other.fingerprint;
+}
+
+@freezed
+sealed class TicketOwner with _$TicketOwner {
+  const TicketOwner._();
+
+  /// Our own root.
+  const factory TicketOwner.own() = TicketOwner_Own;
+
+  /// A contact's root.
+  const factory TicketOwner.contact({
+    required String name,
+    required String fingerprint,
+  }) = TicketOwner_Contact;
+
+  /// Any other root.
+  const factory TicketOwner.other({required String fingerprint}) =
+      TicketOwner_Other;
+}
+
+@freezed
+sealed class TrustState with _$TrustState {
+  const TrustState._();
+
+  /// The peer's root is our own root.
+  const factory TrustState.own() = TrustState_Own;
+
+  /// The root is a contact.
+  const factory TrustState.verified({required String name}) =
+      TrustState_Verified;
+
+  /// This device was seen under that contact's root, now has another root.
+  const factory TrustState.keyChanged({required String name}) =
+      TrustState_KeyChanged;
+  const factory TrustState.unverified() = TrustState_Unverified;
 }

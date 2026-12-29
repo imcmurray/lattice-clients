@@ -40,6 +40,60 @@ class SectionLabel extends StatelessWidget {
   }
 }
 
+/// The shared dialog frame: title, content and actions scroll together, and the
+/// actions wrap onto more lines when they do not fit.
+class LxDialog extends StatelessWidget {
+  const LxDialog({
+    super.key,
+    required this.title,
+    this.titleColor = Lx.violet,
+    required this.children,
+    required this.actions,
+  });
+
+  final String title;
+  final Color titleColor;
+  final List<Widget> children;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Lx.raised,
+      // Narrower side insets than the default leave room for large text.
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Styled like SectionLabel, but in the title's own case.
+              Text(
+                title,
+                style: mono(size: 13, color: titleColor, weight: FontWeight.w700, spacing: 1.2),
+              ),
+              const SizedBox(height: 14),
+              ...children,
+              const SizedBox(height: 16),
+              Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 8,
+                children: actions,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// A monospace data value with a tap-to-copy affordance.
 class CopyableValue extends StatelessWidget {
   const CopyableValue({
@@ -113,8 +167,10 @@ class PowerToggle extends StatelessWidget {
                     width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
                 : Icon(on ? Icons.sensors_rounded : Icons.sensors_off_rounded, color: color, size: 18),
             const SizedBox(width: 10),
-            Text(on ? 'ONLINE' : 'OFFLINE',
-                style: mono(size: 13, color: color, weight: FontWeight.w700, spacing: 1.2)),
+            Flexible(
+              child: Text(on ? 'ONLINE' : 'OFFLINE',
+                  style: mono(size: 13, color: color, weight: FontWeight.w700, spacing: 1.2)),
+            ),
           ],
         ),
       ),
