@@ -273,9 +273,9 @@ class DashboardController extends Notifier<DashboardState> {
   /// dialer-only connection survives backgrounding too).
   void _syncForegroundService() {
     if (state.listening || state.peers.isNotEmpty) {
-      ForegroundService.start();
+      ForegroundService.instance.start();
     } else {
-      ForegroundService.stop();
+      ForegroundService.instance.stop();
     }
   }
 
