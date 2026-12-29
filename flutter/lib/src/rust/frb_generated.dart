@@ -66,7 +66,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.12.0';
 
   @override
-  int get rustContentHash => 383260810;
+  int get rustContentHash => -905302799;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -80,9 +80,19 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
 abstract class RustLibApi extends BaseApi {
   void crateApiNodeNodeConnect({required Node that, required String ticket});
 
+  List<ContactInfo> crateApiNodeNodeContacts({required Node that});
+
+  String? crateApiNodeNodeContactsError({required Node that});
+
   Stream<LatticeEvent> crateApiNodeNodeEvents({required Node that});
 
   String crateApiNodeNodeFingerprint({required Node that});
+
+  Future<void> crateApiNodeNodeMarkVerified({
+    required Node that,
+    required String rootIdHex,
+    required String name,
+  });
 
   String crateApiNodeNodeMnemonic({required Node that});
 
@@ -95,6 +105,17 @@ abstract class RustLibApi extends BaseApi {
 
   String crateApiNodeNodePeerIdHex({required Node that});
 
+  Future<void> crateApiNodeNodeRemoveContact({
+    required Node that,
+    required String rootIdHex,
+  });
+
+  Future<void> crateApiNodeNodeRenameContact({
+    required Node that,
+    required String rootIdHex,
+    required String name,
+  });
+
   Future<void> crateApiNodeNodeSend({
     required Node that,
     required String peerIdHex,
@@ -103,13 +124,22 @@ abstract class RustLibApi extends BaseApi {
 
   void crateApiNodeNodeStartListening({required Node that});
 
+  Future<void> crateApiNodeNodeStartNewContacts({required Node that});
+
   void crateApiNodeNodeStopListening({required Node that});
+
+  TicketOwner crateApiNodeNodeTicketOwner({
+    required Node that,
+    required String ticket,
+  });
 
   Future<NewIdentity> crateApiNodeGenerateIdentity();
 
   bool crateApiNodeIdentityExists({required String dir});
 
   Future<void> crateApiNodeInitApp();
+
+  int crateApiNodeMaxMessageBytes();
 
   Future<IdentitySummary> crateApiNodeStoreIdentity({
     required String dir,
@@ -166,6 +196,58 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
+  List<ContactInfo> crateApiNodeNodeContacts({required Node that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNode(
+            that,
+            serializer,
+          );
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 2)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_contact_info,
+          decodeErrorData: sse_decode_contact_error,
+        ),
+        constMeta: kCrateApiNodeNodeContactsConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNodeNodeContactsConstMeta =>
+      const TaskConstMeta(debugName: "Node_contacts", argNames: ["that"]);
+
+  @override
+  String? crateApiNodeNodeContactsError({required Node that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNode(
+            that,
+            serializer,
+          );
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 3)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_String,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiNodeNodeContactsErrorConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNodeNodeContactsErrorConstMeta =>
+      const TaskConstMeta(debugName: "Node_contacts_error", argNames: ["that"]);
+
+  @override
   Stream<LatticeEvent> crateApiNodeNodeEvents({required Node that}) {
     final sink = RustStreamSink<LatticeEvent>();
     handler.executeSync(
@@ -177,7 +259,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             serializer,
           );
           sse_encode_StreamSink_lattice_event_Sse(sink, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 2)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 4)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -204,7 +286,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 3)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 5)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_String,
@@ -221,6 +303,46 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "Node_fingerprint", argNames: ["that"]);
 
   @override
+  Future<void> crateApiNodeNodeMarkVerified({
+    required Node that,
+    required String rootIdHex,
+    required String name,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNode(
+            that,
+            serializer,
+          );
+          sse_encode_String(rootIdHex, serializer);
+          sse_encode_String(name, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 6,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_contact_error,
+        ),
+        constMeta: kCrateApiNodeNodeMarkVerifiedConstMeta,
+        argValues: [that, rootIdHex, name],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNodeNodeMarkVerifiedConstMeta =>
+      const TaskConstMeta(
+        debugName: "Node_mark_verified",
+        argNames: ["that", "rootIdHex", "name"],
+      );
+
+  @override
   String crateApiNodeNodeMnemonic({required Node that}) {
     return handler.executeSync(
       SyncTask(
@@ -230,7 +352,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 4)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 7)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_String,
@@ -259,7 +381,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 5,
+            funcId: 8,
             port: port_,
           );
         },
@@ -291,7 +413,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 6,
+            funcId: 9,
             port: port_,
           );
         },
@@ -322,7 +444,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 7)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 10)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_String,
@@ -337,6 +459,84 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiNodeNodePeerIdHexConstMeta =>
       const TaskConstMeta(debugName: "Node_peer_id_hex", argNames: ["that"]);
+
+  @override
+  Future<void> crateApiNodeNodeRemoveContact({
+    required Node that,
+    required String rootIdHex,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNode(
+            that,
+            serializer,
+          );
+          sse_encode_String(rootIdHex, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 11,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_contact_error,
+        ),
+        constMeta: kCrateApiNodeNodeRemoveContactConstMeta,
+        argValues: [that, rootIdHex],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNodeNodeRemoveContactConstMeta =>
+      const TaskConstMeta(
+        debugName: "Node_remove_contact",
+        argNames: ["that", "rootIdHex"],
+      );
+
+  @override
+  Future<void> crateApiNodeNodeRenameContact({
+    required Node that,
+    required String rootIdHex,
+    required String name,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNode(
+            that,
+            serializer,
+          );
+          sse_encode_String(rootIdHex, serializer);
+          sse_encode_String(name, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 12,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_contact_error,
+        ),
+        constMeta: kCrateApiNodeNodeRenameContactConstMeta,
+        argValues: [that, rootIdHex, name],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNodeNodeRenameContactConstMeta =>
+      const TaskConstMeta(
+        debugName: "Node_rename_contact",
+        argNames: ["that", "rootIdHex", "name"],
+      );
 
   @override
   Future<void> crateApiNodeNodeSend({
@@ -357,7 +557,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 8,
+            funcId: 13,
             port: port_,
           );
         },
@@ -387,7 +587,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 9)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 14)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -407,6 +607,40 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiNodeNodeStartNewContacts({required Node that}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNode(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 15,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_contact_error,
+        ),
+        constMeta: kCrateApiNodeNodeStartNewContactsConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNodeNodeStartNewContactsConstMeta =>
+      const TaskConstMeta(
+        debugName: "Node_start_new_contacts",
+        argNames: ["that"],
+      );
+
+  @override
   void crateApiNodeNodeStopListening({required Node that}) {
     return handler.executeSync(
       SyncTask(
@@ -416,7 +650,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 10)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 16)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -433,6 +667,39 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "Node_stop_listening", argNames: ["that"]);
 
   @override
+  TicketOwner crateApiNodeNodeTicketOwner({
+    required Node that,
+    required String ticket,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNode(
+            that,
+            serializer,
+          );
+          sse_encode_String(ticket, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 17)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_ticket_owner,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiNodeNodeTicketOwnerConstMeta,
+        argValues: [that, ticket],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNodeNodeTicketOwnerConstMeta =>
+      const TaskConstMeta(
+        debugName: "Node_ticket_owner",
+        argNames: ["that", "ticket"],
+      );
+
+  @override
   Future<NewIdentity> crateApiNodeGenerateIdentity() {
     return handler.executeNormal(
       NormalTask(
@@ -441,7 +708,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 11,
+            funcId: 18,
             port: port_,
           );
         },
@@ -466,7 +733,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(dir, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 12)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 19)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_bool,
@@ -491,7 +758,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 13,
+            funcId: 20,
             port: port_,
           );
         },
@@ -510,6 +777,28 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "init_app", argNames: []);
 
   @override
+  int crateApiNodeMaxMessageBytes() {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 21)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_u_32,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiNodeMaxMessageBytesConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNodeMaxMessageBytesConstMeta =>
+      const TaskConstMeta(debugName: "max_message_bytes", argNames: []);
+
+  @override
   Future<IdentitySummary> crateApiNodeStoreIdentity({
     required String dir,
     required String mnemonic,
@@ -525,7 +814,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 14,
+            funcId: 22,
             port: port_,
           );
         },
@@ -557,7 +846,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 15,
+            funcId: 23,
             port: port_,
           );
         },
@@ -640,9 +929,55 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  TrustState dco_decode_box_autoadd_trust_state(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_trust_state(raw);
+  }
+
+  @protected
   int dco_decode_box_autoadd_u_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as int;
+  }
+
+  @protected
+  ContactError dco_decode_contact_error(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    switch (raw[0]) {
+      case 0:
+        return ContactError_NameTaken(
+          existingFingerprint: dco_decode_String(raw[1]),
+          newFingerprint: dco_decode_String(raw[2]),
+        );
+      case 1:
+        return ContactError_NotAuthenticated();
+      case 2:
+        return ContactError_NotLoaded();
+      case 3:
+        return ContactError_Other(message: dco_decode_String(raw[1]));
+      default:
+        throw Exception("unreachable");
+    }
+  }
+
+  @protected
+  ContactInfo dco_decode_contact_info(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return ContactInfo(
+      rootIdHex: dco_decode_String(arr[0]),
+      name: dco_decode_String(arr[1]),
+      fingerprint: dco_decode_String(arr[2]),
+      verifiedAt: dco_decode_i_64(arr[3]),
+    );
+  }
+
+  @protected
+  PlatformInt64 dco_decode_i_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dcoDecodeI64(raw);
   }
 
   @protected
@@ -666,31 +1001,73 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 1:
         return LatticeEvent_ListeningStopped();
       case 2:
-        return LatticeEvent_PeerConnected(peerIdHex: dco_decode_String(raw[1]));
+        return LatticeEvent_PeerConnected(
+          peerIdHex: dco_decode_String(raw[1]),
+          rootFingerprint: dco_decode_String(raw[2]),
+          safetyNumber: dco_decode_String(raw[3]),
+          rootIdHex: dco_decode_String(raw[4]),
+          trust: dco_decode_box_autoadd_trust_state(raw[5]),
+        );
       case 3:
-        return LatticeEvent_Resumed(peerIdHex: dco_decode_String(raw[1]));
+        return LatticeEvent_Resumed(
+          peerIdHex: dco_decode_String(raw[1]),
+          rootFingerprint: dco_decode_String(raw[2]),
+          safetyNumber: dco_decode_String(raw[3]),
+          rootIdHex: dco_decode_String(raw[4]),
+          trust: dco_decode_box_autoadd_trust_state(raw[5]),
+        );
       case 4:
-        return LatticeEvent_Reconnecting(peerIdHex: dco_decode_String(raw[1]));
+        return LatticeEvent_TrustChanged(
+          peerIdHex: dco_decode_String(raw[1]),
+          trust: dco_decode_box_autoadd_trust_state(raw[2]),
+        );
       case 5:
+        return LatticeEvent_Reconnecting(peerIdHex: dco_decode_String(raw[1]));
+      case 6:
         return LatticeEvent_Link(
           peerIdHex: dco_decode_String(raw[1]),
           direct: dco_decode_bool(raw[2]),
           rttMs: dco_decode_opt_box_autoadd_u_32(raw[3]),
         );
-      case 6:
+      case 7:
         return LatticeEvent_Message(
           peerIdHex: dco_decode_String(raw[1]),
           body: dco_decode_String(raw[2]),
         );
-      case 7:
+      case 8:
         return LatticeEvent_PeerDisconnected(
           peerIdHex: dco_decode_String(raw[1]),
         );
-      case 8:
+      case 9:
         return LatticeEvent_Error(message: dco_decode_String(raw[1]));
+      case 10:
+        return LatticeEvent_AuthFailed(
+          peerIdHex: dco_decode_String(raw[1]),
+          message: dco_decode_String(raw[2]),
+        );
+      case 11:
+        return LatticeEvent_VersionMismatch(
+          peerIdHex: dco_decode_String(raw[1]),
+          message: dco_decode_String(raw[2]),
+        );
+      case 12:
+        return LatticeEvent_PeerBusy(peerIdHex: dco_decode_String(raw[1]));
+      case 13:
+        return LatticeEvent_BadTicket(message: dco_decode_String(raw[1]));
+      case 14:
+        return LatticeEvent_Retrying(
+          peerIdHex: dco_decode_String(raw[1]),
+          attempt: dco_decode_u_32(raw[2]),
+        );
       default:
         throw Exception("unreachable");
     }
+  }
+
+  @protected
+  List<ContactInfo> dco_decode_list_contact_info(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_contact_info).toList();
   }
 
   @protected
@@ -713,9 +1090,50 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  String? dco_decode_opt_String(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_String(raw);
+  }
+
+  @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_u_32(raw);
+  }
+
+  @protected
+  TicketOwner dco_decode_ticket_owner(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    switch (raw[0]) {
+      case 0:
+        return TicketOwner_Own();
+      case 1:
+        return TicketOwner_Contact(
+          name: dco_decode_String(raw[1]),
+          fingerprint: dco_decode_String(raw[2]),
+        );
+      case 2:
+        return TicketOwner_Other(fingerprint: dco_decode_String(raw[1]));
+      default:
+        throw Exception("unreachable");
+    }
+  }
+
+  @protected
+  TrustState dco_decode_trust_state(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    switch (raw[0]) {
+      case 0:
+        return TrustState_Own();
+      case 1:
+        return TrustState_Verified(name: dco_decode_String(raw[1]));
+      case 2:
+        return TrustState_KeyChanged(name: dco_decode_String(raw[1]));
+      case 3:
+        return TrustState_Unverified();
+      default:
+        throw Exception("unreachable");
+    }
   }
 
   @protected
@@ -807,9 +1225,61 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  TrustState sse_decode_box_autoadd_trust_state(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_trust_state(deserializer));
+  }
+
+  @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_u_32(deserializer));
+  }
+
+  @protected
+  ContactError sse_decode_contact_error(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var tag_ = sse_decode_i_32(deserializer);
+    switch (tag_) {
+      case 0:
+        var var_existingFingerprint = sse_decode_String(deserializer);
+        var var_newFingerprint = sse_decode_String(deserializer);
+        return ContactError_NameTaken(
+          existingFingerprint: var_existingFingerprint,
+          newFingerprint: var_newFingerprint,
+        );
+      case 1:
+        return ContactError_NotAuthenticated();
+      case 2:
+        return ContactError_NotLoaded();
+      case 3:
+        var var_message = sse_decode_String(deserializer);
+        return ContactError_Other(message: var_message);
+      default:
+        throw UnimplementedError('');
+    }
+  }
+
+  @protected
+  ContactInfo sse_decode_contact_info(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_rootIdHex = sse_decode_String(deserializer);
+    var var_name = sse_decode_String(deserializer);
+    var var_fingerprint = sse_decode_String(deserializer);
+    var var_verifiedAt = sse_decode_i_64(deserializer);
+    return ContactInfo(
+      rootIdHex: var_rootIdHex,
+      name: var_name,
+      fingerprint: var_fingerprint,
+      verifiedAt: var_verifiedAt,
+    );
+  }
+
+  @protected
+  PlatformInt64 sse_decode_i_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getPlatformInt64();
   }
 
   @protected
@@ -836,14 +1306,41 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         return LatticeEvent_ListeningStopped();
       case 2:
         var var_peerIdHex = sse_decode_String(deserializer);
-        return LatticeEvent_PeerConnected(peerIdHex: var_peerIdHex);
+        var var_rootFingerprint = sse_decode_String(deserializer);
+        var var_safetyNumber = sse_decode_String(deserializer);
+        var var_rootIdHex = sse_decode_String(deserializer);
+        var var_trust = sse_decode_box_autoadd_trust_state(deserializer);
+        return LatticeEvent_PeerConnected(
+          peerIdHex: var_peerIdHex,
+          rootFingerprint: var_rootFingerprint,
+          safetyNumber: var_safetyNumber,
+          rootIdHex: var_rootIdHex,
+          trust: var_trust,
+        );
       case 3:
         var var_peerIdHex = sse_decode_String(deserializer);
-        return LatticeEvent_Resumed(peerIdHex: var_peerIdHex);
+        var var_rootFingerprint = sse_decode_String(deserializer);
+        var var_safetyNumber = sse_decode_String(deserializer);
+        var var_rootIdHex = sse_decode_String(deserializer);
+        var var_trust = sse_decode_box_autoadd_trust_state(deserializer);
+        return LatticeEvent_Resumed(
+          peerIdHex: var_peerIdHex,
+          rootFingerprint: var_rootFingerprint,
+          safetyNumber: var_safetyNumber,
+          rootIdHex: var_rootIdHex,
+          trust: var_trust,
+        );
       case 4:
         var var_peerIdHex = sse_decode_String(deserializer);
-        return LatticeEvent_Reconnecting(peerIdHex: var_peerIdHex);
+        var var_trust = sse_decode_box_autoadd_trust_state(deserializer);
+        return LatticeEvent_TrustChanged(
+          peerIdHex: var_peerIdHex,
+          trust: var_trust,
+        );
       case 5:
+        var var_peerIdHex = sse_decode_String(deserializer);
+        return LatticeEvent_Reconnecting(peerIdHex: var_peerIdHex);
+      case 6:
         var var_peerIdHex = sse_decode_String(deserializer);
         var var_direct = sse_decode_bool(deserializer);
         var var_rttMs = sse_decode_opt_box_autoadd_u_32(deserializer);
@@ -852,19 +1349,58 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           direct: var_direct,
           rttMs: var_rttMs,
         );
-      case 6:
+      case 7:
         var var_peerIdHex = sse_decode_String(deserializer);
         var var_body = sse_decode_String(deserializer);
         return LatticeEvent_Message(peerIdHex: var_peerIdHex, body: var_body);
-      case 7:
+      case 8:
         var var_peerIdHex = sse_decode_String(deserializer);
         return LatticeEvent_PeerDisconnected(peerIdHex: var_peerIdHex);
-      case 8:
+      case 9:
         var var_message = sse_decode_String(deserializer);
         return LatticeEvent_Error(message: var_message);
+      case 10:
+        var var_peerIdHex = sse_decode_String(deserializer);
+        var var_message = sse_decode_String(deserializer);
+        return LatticeEvent_AuthFailed(
+          peerIdHex: var_peerIdHex,
+          message: var_message,
+        );
+      case 11:
+        var var_peerIdHex = sse_decode_String(deserializer);
+        var var_message = sse_decode_String(deserializer);
+        return LatticeEvent_VersionMismatch(
+          peerIdHex: var_peerIdHex,
+          message: var_message,
+        );
+      case 12:
+        var var_peerIdHex = sse_decode_String(deserializer);
+        return LatticeEvent_PeerBusy(peerIdHex: var_peerIdHex);
+      case 13:
+        var var_message = sse_decode_String(deserializer);
+        return LatticeEvent_BadTicket(message: var_message);
+      case 14:
+        var var_peerIdHex = sse_decode_String(deserializer);
+        var var_attempt = sse_decode_u_32(deserializer);
+        return LatticeEvent_Retrying(
+          peerIdHex: var_peerIdHex,
+          attempt: var_attempt,
+        );
       default:
         throw UnimplementedError('');
     }
+  }
+
+  @protected
+  List<ContactInfo> sse_decode_list_contact_info(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <ContactInfo>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_contact_info(deserializer));
+    }
+    return ans_;
   }
 
   @protected
@@ -888,6 +1424,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  String? sse_decode_opt_String(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_String(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -895,6 +1442,50 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       return (sse_decode_box_autoadd_u_32(deserializer));
     } else {
       return null;
+    }
+  }
+
+  @protected
+  TicketOwner sse_decode_ticket_owner(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var tag_ = sse_decode_i_32(deserializer);
+    switch (tag_) {
+      case 0:
+        return TicketOwner_Own();
+      case 1:
+        var var_name = sse_decode_String(deserializer);
+        var var_fingerprint = sse_decode_String(deserializer);
+        return TicketOwner_Contact(
+          name: var_name,
+          fingerprint: var_fingerprint,
+        );
+      case 2:
+        var var_fingerprint = sse_decode_String(deserializer);
+        return TicketOwner_Other(fingerprint: var_fingerprint);
+      default:
+        throw UnimplementedError('');
+    }
+  }
+
+  @protected
+  TrustState sse_decode_trust_state(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var tag_ = sse_decode_i_32(deserializer);
+    switch (tag_) {
+      case 0:
+        return TrustState_Own();
+      case 1:
+        var var_name = sse_decode_String(deserializer);
+        return TrustState_Verified(name: var_name);
+      case 2:
+        var var_name = sse_decode_String(deserializer);
+        return TrustState_KeyChanged(name: var_name);
+      case 3:
+        return TrustState_Unverified();
+      default:
+        throw UnimplementedError('');
     }
   }
 
@@ -1005,9 +1596,54 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_trust_state(
+    TrustState self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_trust_state(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_u_32(self, serializer);
+  }
+
+  @protected
+  void sse_encode_contact_error(ContactError self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    switch (self) {
+      case ContactError_NameTaken(
+        existingFingerprint: final existingFingerprint,
+        newFingerprint: final newFingerprint,
+      ):
+        sse_encode_i_32(0, serializer);
+        sse_encode_String(existingFingerprint, serializer);
+        sse_encode_String(newFingerprint, serializer);
+      case ContactError_NotAuthenticated():
+        sse_encode_i_32(1, serializer);
+      case ContactError_NotLoaded():
+        sse_encode_i_32(2, serializer);
+      case ContactError_Other(message: final message):
+        sse_encode_i_32(3, serializer);
+        sse_encode_String(message, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_contact_info(ContactInfo self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.rootIdHex, serializer);
+    sse_encode_String(self.name, serializer);
+    sse_encode_String(self.fingerprint, serializer);
+    sse_encode_i_64(self.verifiedAt, serializer);
+  }
+
+  @protected
+  void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putPlatformInt64(self);
   }
 
   @protected
@@ -1029,34 +1665,100 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(ticket, serializer);
       case LatticeEvent_ListeningStopped():
         sse_encode_i_32(1, serializer);
-      case LatticeEvent_PeerConnected(peerIdHex: final peerIdHex):
+      case LatticeEvent_PeerConnected(
+        peerIdHex: final peerIdHex,
+        rootFingerprint: final rootFingerprint,
+        safetyNumber: final safetyNumber,
+        rootIdHex: final rootIdHex,
+        trust: final trust,
+      ):
         sse_encode_i_32(2, serializer);
         sse_encode_String(peerIdHex, serializer);
-      case LatticeEvent_Resumed(peerIdHex: final peerIdHex):
+        sse_encode_String(rootFingerprint, serializer);
+        sse_encode_String(safetyNumber, serializer);
+        sse_encode_String(rootIdHex, serializer);
+        sse_encode_box_autoadd_trust_state(trust, serializer);
+      case LatticeEvent_Resumed(
+        peerIdHex: final peerIdHex,
+        rootFingerprint: final rootFingerprint,
+        safetyNumber: final safetyNumber,
+        rootIdHex: final rootIdHex,
+        trust: final trust,
+      ):
         sse_encode_i_32(3, serializer);
         sse_encode_String(peerIdHex, serializer);
-      case LatticeEvent_Reconnecting(peerIdHex: final peerIdHex):
+        sse_encode_String(rootFingerprint, serializer);
+        sse_encode_String(safetyNumber, serializer);
+        sse_encode_String(rootIdHex, serializer);
+        sse_encode_box_autoadd_trust_state(trust, serializer);
+      case LatticeEvent_TrustChanged(
+        peerIdHex: final peerIdHex,
+        trust: final trust,
+      ):
         sse_encode_i_32(4, serializer);
+        sse_encode_String(peerIdHex, serializer);
+        sse_encode_box_autoadd_trust_state(trust, serializer);
+      case LatticeEvent_Reconnecting(peerIdHex: final peerIdHex):
+        sse_encode_i_32(5, serializer);
         sse_encode_String(peerIdHex, serializer);
       case LatticeEvent_Link(
         peerIdHex: final peerIdHex,
         direct: final direct,
         rttMs: final rttMs,
       ):
-        sse_encode_i_32(5, serializer);
+        sse_encode_i_32(6, serializer);
         sse_encode_String(peerIdHex, serializer);
         sse_encode_bool(direct, serializer);
         sse_encode_opt_box_autoadd_u_32(rttMs, serializer);
       case LatticeEvent_Message(peerIdHex: final peerIdHex, body: final body):
-        sse_encode_i_32(6, serializer);
+        sse_encode_i_32(7, serializer);
         sse_encode_String(peerIdHex, serializer);
         sse_encode_String(body, serializer);
       case LatticeEvent_PeerDisconnected(peerIdHex: final peerIdHex):
-        sse_encode_i_32(7, serializer);
+        sse_encode_i_32(8, serializer);
         sse_encode_String(peerIdHex, serializer);
       case LatticeEvent_Error(message: final message):
-        sse_encode_i_32(8, serializer);
+        sse_encode_i_32(9, serializer);
         sse_encode_String(message, serializer);
+      case LatticeEvent_AuthFailed(
+        peerIdHex: final peerIdHex,
+        message: final message,
+      ):
+        sse_encode_i_32(10, serializer);
+        sse_encode_String(peerIdHex, serializer);
+        sse_encode_String(message, serializer);
+      case LatticeEvent_VersionMismatch(
+        peerIdHex: final peerIdHex,
+        message: final message,
+      ):
+        sse_encode_i_32(11, serializer);
+        sse_encode_String(peerIdHex, serializer);
+        sse_encode_String(message, serializer);
+      case LatticeEvent_PeerBusy(peerIdHex: final peerIdHex):
+        sse_encode_i_32(12, serializer);
+        sse_encode_String(peerIdHex, serializer);
+      case LatticeEvent_BadTicket(message: final message):
+        sse_encode_i_32(13, serializer);
+        sse_encode_String(message, serializer);
+      case LatticeEvent_Retrying(
+        peerIdHex: final peerIdHex,
+        attempt: final attempt,
+      ):
+        sse_encode_i_32(14, serializer);
+        sse_encode_String(peerIdHex, serializer);
+        sse_encode_u_32(attempt, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_contact_info(
+    List<ContactInfo> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_contact_info(item, serializer);
     }
   }
 
@@ -1079,12 +1781,58 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_String(String? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_String(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_u_32(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_ticket_owner(TicketOwner self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    switch (self) {
+      case TicketOwner_Own():
+        sse_encode_i_32(0, serializer);
+      case TicketOwner_Contact(
+        name: final name,
+        fingerprint: final fingerprint,
+      ):
+        sse_encode_i_32(1, serializer);
+        sse_encode_String(name, serializer);
+        sse_encode_String(fingerprint, serializer);
+      case TicketOwner_Other(fingerprint: final fingerprint):
+        sse_encode_i_32(2, serializer);
+        sse_encode_String(fingerprint, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_trust_state(TrustState self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    switch (self) {
+      case TrustState_Own():
+        sse_encode_i_32(0, serializer);
+      case TrustState_Verified(name: final name):
+        sse_encode_i_32(1, serializer);
+        sse_encode_String(name, serializer);
+      case TrustState_KeyChanged(name: final name):
+        sse_encode_i_32(2, serializer);
+        sse_encode_String(name, serializer);
+      case TrustState_Unverified():
+        sse_encode_i_32(3, serializer);
     }
   }
 
@@ -1141,14 +1889,34 @@ class NodeImpl extends RustOpaque implements Node {
   void connect({required String ticket}) =>
       RustLib.instance.api.crateApiNodeNodeConnect(that: this, ticket: ticket);
 
+  /// The verified contacts, in the order they were added.
+  List<ContactInfo> contacts() =>
+      RustLib.instance.api.crateApiNodeNodeContacts(that: this);
+
+  /// Why the contacts could not be loaded, if they could not.
+  String? contactsError() =>
+      RustLib.instance.api.crateApiNodeNodeContactsError(that: this);
+
   /// Subscribe to the node's event stream. Spawns a forwarder on the runtime
   /// that pushes each event into Dart until the node is torn down.
   Stream<LatticeEvent> events() =>
       RustLib.instance.api.crateApiNodeNodeEvents(that: this);
 
-  /// Short, comparable fingerprint of the PeerId.
+  /// The ROOT fingerprint (10 groups of 4 hex) — what peers compare out of band.
   String fingerprint() =>
       RustLib.instance.api.crateApiNodeNodeFingerprint(that: this);
+
+  /// Add the root `root_id_hex`, which must have authenticated since the node
+  /// was opened, as a contact. Call it only after the user compared the
+  /// safety number.
+  Future<void> markVerified({
+    required String rootIdHex,
+    required String name,
+  }) => RustLib.instance.api.crateApiNodeNodeMarkVerified(
+    that: this,
+    rootIdHex: rootIdHex,
+    name: name,
+  );
 
   /// The 24-word backup mnemonic — gate behind biometric + explicit intent.
   String mnemonic() =>
@@ -1158,11 +1926,27 @@ class NodeImpl extends RustOpaque implements Node {
   Future<String> myTicket() =>
       RustLib.instance.api.crateApiNodeNodeMyTicket(that: this);
 
-  /// This node's stable PeerId, hex-encoded.
+  /// This node's stable ROOT PeerId, hex-encoded.
   String peerIdHex() =>
       RustLib.instance.api.crateApiNodeNodePeerIdHex(that: this);
 
-  /// Send a UTF-8 message to a connected peer (by hex PeerId).
+  /// Remove a contact.
+  Future<void> removeContact({required String rootIdHex}) => RustLib
+      .instance
+      .api
+      .crateApiNodeNodeRemoveContact(that: this, rootIdHex: rootIdHex);
+
+  /// Rename a contact.
+  Future<void> renameContact({
+    required String rootIdHex,
+    required String name,
+  }) => RustLib.instance.api.crateApiNodeNodeRenameContact(
+    that: this,
+    rootIdHex: rootIdHex,
+    name: name,
+  );
+
+  /// Send a UTF-8 message to a connected peer (by its DEVICE PeerId hex, as in events).
   Future<void> send({required String peerIdHex, required String body}) =>
       RustLib.instance.api.crateApiNodeNodeSend(
         that: this,
@@ -1174,7 +1958,16 @@ class NodeImpl extends RustOpaque implements Node {
   void startListening() =>
       RustLib.instance.api.crateApiNodeNodeStartListening(that: this);
 
+  /// After a failed load, set the unreadable file aside and start an empty list.
+  Future<void> startNewContacts() =>
+      RustLib.instance.api.crateApiNodeNodeStartNewContacts(that: this);
+
   /// Stop accepting new connections; emits `ListeningStopped`.
   void stopListening() =>
       RustLib.instance.api.crateApiNodeNodeStopListening(that: this);
+
+  /// Whose root `ticket` names, without going online. The error is the text
+  /// `connect` reports for the same ticket.
+  TicketOwner ticketOwner({required String ticket}) => RustLib.instance.api
+      .crateApiNodeNodeTicketOwner(that: this, ticket: ticket);
 }

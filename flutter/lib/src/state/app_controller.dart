@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../rust/api/node.dart';
 import '../services.dart';
+import '../validation.dart';
 
 /// The top-level lifecycle of the app.
 sealed class AppStage {
@@ -17,8 +18,11 @@ class StageOnboarding extends AppStage {
 }
 
 class StageLocked extends AppStage {
-  const StageLocked({required this.biometric});
+  const StageLocked({required this.biometric, this.failed = false});
   final bool biometric;
+
+  /// The last unlock attempt failed (and was not cancelled).
+  final bool failed;
 }
 
 class StageUnlocked extends AppStage {
@@ -36,9 +40,14 @@ final appControllerProvider =
     NotifierProvider<AppController, AppStage>(AppController.new);
 
 class AppController extends Notifier<AppStage> {
-  final SecureStore _store = SecureStore();
-  final AuthService _auth = AuthService();
+  AppController({SecureStore? store, AuthService? auth})
+      : _store = store ?? SecureStore(),
+        _auth = auth ?? AuthService();
+
+  final SecureStore _store;
+  final AuthService _auth;
   String? _dir;
+  bool _unlocking = false;
 
   @override
   AppStage build() {
@@ -83,21 +92,38 @@ class AppController extends Notifier<AppStage> {
   }
 
   /// Unlock the stored identity behind a biometric/device-credential gate.
+  /// The app stays locked unless the gate passes. Does nothing when the app is
+  /// not locked or an earlier call is still running.
   Future<void> unlock() async {
+    final locked = state;
+    if (locked is! StageLocked || _unlocking) return;
+    _unlocking = true;
     try {
-      if (!await _auth.authenticate('Unlock your Lattice identity')) return;
+      // A new attempt clears the outcome of the previous one.
+      if (locked.failed) state = StageLocked(biometric: locked.biometric);
+      var failed = false;
+      final passed = await _auth.authenticate(
+        'Unlock your Lattice identity',
+        onFailed: () => failed = true,
+      );
+      if (!passed) {
+        state = StageLocked(biometric: locked.biometric, failed: failed);
+        return;
+      }
       state = const StageLoading();
-      final dir = await _dirPath();
       final pass = await _store.getPassphrase();
-      if (pass == null) {
+      if (pass == null || !isUsablePassphrase(pass)) {
         state = const StageError(
             'Stored identity found but its key is missing from the keystore. '
             'You may need to recover from your mnemonic.');
         return;
       }
+      final dir = await _dirPath();
       await _openInto(dir, pass);
     } catch (e) {
       state = StageError('$e');
+    } finally {
+      _unlocking = false;
     }
   }
 
