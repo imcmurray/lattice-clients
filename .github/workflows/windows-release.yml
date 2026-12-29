@@ -41,7 +41,7 @@ jobs:
         with:
           repository: imcmurray/lattice
           path: Lattice
-          ref: 78f28fb
+          ref: 6c9451f86297a98ea45314577d21c0ec9101b237
 
       - name: Set up Rust (MSVC target)
         uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88 # master
@@ -59,7 +59,7 @@ jobs:
           key: cargo-windows-${{ hashFiles('Lattice-Clients/flutter/rust/**/Cargo.lock', 'Lattice/**/Cargo.toml') }}
 
       - name: Set up Flutter
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
           cache: true
@@ -83,7 +83,7 @@ jobs:
           Compress-Archive -Path "$src/*" -DestinationPath "lattice-node-windows-x64.zip" -Force
 
       - name: Upload build artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lattice-node-windows-x64
           path: Lattice-Clients/flutter/lattice-node-windows-x64.zip

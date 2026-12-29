@@ -389,8 +389,9 @@ class _RecoverScreenState extends ConsumerState<RecoverScreen> {
 
 /// The lock screen for a returning user (StageLocked).
 class UnlockScreen extends ConsumerWidget {
-  const UnlockScreen({super.key, required this.biometric});
+  const UnlockScreen({super.key, required this.biometric, this.failed = false});
   final bool biometric;
+  final bool failed;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -416,6 +417,14 @@ class UnlockScreen extends ConsumerWidget {
               label: Text(biometric ? 'Unlock with biometrics' : 'Unlock'),
             ),
           ),
+          if (failed) ...[
+            const SizedBox(height: 12),
+            const Text(
+              'The unlock did not work — please try again.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Lx.danger),
+            ),
+          ],
         ],
       ),
     );

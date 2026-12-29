@@ -15,7 +15,10 @@
     <application
         android:label="lattice_node"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules">
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -44,9 +47,12 @@
             android:name="flutterEmbedding"
             android:value="2" />
         <!-- flutter_foreground_task service, typed for Android 14+ (P2P data sync). -->
+        <!-- Swiping the app away stops the service. The flag is set here because
+             the plugin's option would also stop it on every pause. -->
         <service
             android:name="com.pravera.flutter_foreground_task.service.ForegroundService"
             android:foregroundServiceType="dataSync"
+            android:stopWithTask="true"
             android:exported="false" />
     </application>
     <!-- Required to query activities that can process text, see:

@@ -40,6 +40,11 @@ A new Flutter FFI plugin project.
     'DEFINES_MODULE' => 'YES',
     # Flutter.framework does not contain a i386 slice.
     'EXCLUDED_ARCHS[sdk=iphonesimulator*]' => 'i386',
-    'OTHER_LDFLAGS' => '-force_load ${BUILT_PRODUCTS_DIR}/liblattice_bridge.a',
+    # The Rust static lib (iroh network stack) references Apple's
+    # SystemConfiguration and Network frameworks; a staticlib can't propagate its
+    # own cargo:rustc-link-lib directives, so Xcode must link them here. iOS uses
+    # Network.framework's nw_path_monitor where macOS uses SystemConfiguration.
+    # libresolv provides the res_9_* functions that read the DNS configuration.
+    'OTHER_LDFLAGS' => '-force_load ${BUILT_PRODUCTS_DIR}/liblattice_bridge.a -framework SystemConfiguration -framework Network -lresolv',
   }
 end
