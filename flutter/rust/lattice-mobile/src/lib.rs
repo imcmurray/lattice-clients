@@ -674,6 +674,8 @@ pub enum NodeEvent {
     PeerBusy { peer_id_hex: String },
     /// connect() got a malformed or old-version ticket; nothing was dialed.
     BadTicket { message: String },
+    /// A dial ran out of time; attempt number `attempt` follows after the backoff.
+    Retrying { peer_id_hex: String, attempt: u32 },
 }
 
 /// A loaded Lattice node. Build with [`LatticeNode::load`], subscribe via
@@ -1367,38 +1369,57 @@ impl LatticeNode {
     async fn dial_loop(self: Arc<Self>, ticket: String, parsed: ParsedTicket) {
         let mut kept: Option<KeptPeer> = None;
         let mut backoff = 1u64;
+        // The number of the dial about to be made, counted since the last session.
+        let mut attempt = 1u32;
         let ticket_device_hex = hex::encode(parsed.device_id);
         loop {
             match self.dial_once(&ticket, &parsed, &mut kept).await {
                 Ok(peer_id_hex) => {
                     backoff = 1;
+                    attempt = 1;
                     self.emit(NodeEvent::Reconnecting { peer_id_hex });
                     tokio::time::sleep(std::time::Duration::from_secs(1)).await;
                     continue;
                 }
-                Err(e) => match classify_failure(&e) {
-                    FailureKind::Version => {
-                        // The peer runs an incompatible version: retrying won't help.
-                        return self.emit(NodeEvent::VersionMismatch {
-                            peer_id_hex: ticket_device_hex,
-                            message: err_text(&e),
-                        });
+                Err(e) => {
+                    attempt = attempt.saturating_add(1);
+                    if !self.dial_failed(&e, &ticket_device_hex, backoff, attempt) {
+                        return;
                     }
-                    FailureKind::Busy => self.emit(NodeEvent::PeerBusy {
-                        peer_id_hex: ticket_device_hex.clone(),
-                    }),
-                    FailureKind::Auth => self.emit(NodeEvent::AuthFailed {
-                        peer_id_hex: ticket_device_hex.clone(),
-                        message: err_text(&e),
-                    }),
-                    FailureKind::Other => {
-                        self.emit_err(format!("connect: {e} — retrying in {backoff}s"))
-                    }
-                },
+                }
             }
             tokio::time::sleep(std::time::Duration::from_secs(backoff)).await;
             backoff = (backoff * 2).min(30);
         }
+    }
+
+    /// Report a failed dial. Returns whether to dial again.
+    fn dial_failed(&self, e: &Error, device_hex: &str, backoff: u64, next_attempt: u32) -> bool {
+        let peer_id_hex = device_hex.to_owned();
+        match classify_failure(e) {
+            FailureKind::Version => {
+                // The peer runs an incompatible version: retrying won't help.
+                self.emit(NodeEvent::VersionMismatch {
+                    peer_id_hex,
+                    message: err_text(e),
+                });
+                return false;
+            }
+            FailureKind::Busy => self.emit(NodeEvent::PeerBusy { peer_id_hex }),
+            FailureKind::Auth => self.emit(NodeEvent::AuthFailed {
+                peer_id_hex,
+                message: err_text(e),
+            }),
+            FailureKind::Timeout => {
+                log::info!("dial failed: {e}; retrying in {backoff}s");
+                self.emit(NodeEvent::Retrying {
+                    peer_id_hex,
+                    attempt: next_attempt,
+                });
+            }
+            FailureKind::Other => self.emit_err(format!("connect: {e} — retrying in {backoff}s")),
+        }
+        true
     }
 
     /// One dial: connect, check the endpoint, negotiate (resume or fresh), run
@@ -2956,6 +2977,119 @@ mod tests {
             assert!(!cached(&node, &carol));
             assert!(cached(&node, &node.root));
             let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    // --- failed dials --------------------------------------------------------
+
+    mod dial_failures {
+        use super::*;
+        use crate::limits::test_log::{capture, lines};
+
+        const DEVICE: &str = "abababab";
+        const TIMEOUTS: [&str; 2] = [
+            "connect timed out after 15s",
+            "negotiation timed out after 15s",
+        ];
+
+        /// Report `e` to a freshly loaded node: the result and all its events.
+        fn report(tag: &str, e: Error, backoff: u64, next_attempt: u32) -> (bool, Vec<NodeEvent>) {
+            let dir = fresh_dir(&format!("df-{tag}"));
+            let id = generate_identity().unwrap();
+            store_identity(&dir, &id.mnemonic, PASS).unwrap();
+            let node = LatticeNode::load(&dir, PASS).unwrap();
+            capture();
+            let again = node.dial_failed(&e, DEVICE, backoff, next_attempt);
+            let mut guard = node.events_rx.try_lock().expect("no other reader");
+            let rx = guard.as_mut().unwrap();
+            let events = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+            let _ = std::fs::remove_dir_all(&dir);
+            (again, events)
+        }
+
+        #[test]
+        fn a_timeout_emits_only_retrying_and_dials_again() {
+            for m in TIMEOUTS {
+                let (again, events) = report("timeout", Error::Transport(m.into()), 1, 2);
+                assert!(again, "{m}");
+                assert!(
+                    matches!(
+                        &events[..],
+                        [NodeEvent::Retrying { peer_id_hex, attempt: 2 }] if peer_id_hex == DEVICE
+                    ),
+                    "{m}: {events:?}"
+                );
+            }
+        }
+
+        #[test]
+        fn a_timeout_is_logged_once_at_info_with_its_text_and_the_backoff() {
+            for m in TIMEOUTS {
+                report("log", Error::Transport(m.into()), 8, 5);
+                let got = lines();
+                assert_eq!(got.len(), 1, "{got:?}");
+                assert!(got[0].starts_with("INFO "), "{got:?}");
+                assert!(got[0].contains(m), "{got:?}");
+                assert!(got[0].contains("retrying in 8s"), "{got:?}");
+            }
+        }
+
+        #[test]
+        fn another_failure_stays_an_error_with_the_backoff() {
+            let e = Error::Transport("connection refused".into());
+            let (again, events) = report("other", e, 4, 2);
+            assert!(again);
+            assert!(
+                matches!(
+                    &events[..],
+                    [NodeEvent::Error { message }]
+                        if message.starts_with("connect: ") && message.ends_with("retrying in 4s")
+                ),
+                "{events:?}"
+            );
+        }
+
+        #[test]
+        fn a_busy_listener_emits_peer_busy_and_dials_again() {
+            let e = Error::Transport(wire::BUSY_ERR.into());
+            let (again, events) = report("busy", e, 1, 2);
+            assert!(again);
+            assert!(
+                matches!(
+                    &events[..],
+                    [NodeEvent::PeerBusy { peer_id_hex }] if peer_id_hex == DEVICE
+                ),
+                "{events:?}"
+            );
+        }
+
+        #[test]
+        fn an_authentication_failure_emits_auth_failed_and_dials_again() {
+            let (again, events) = report("auth", Error::Verify("bad proof".into()), 1, 2);
+            assert!(again);
+            assert!(
+                matches!(
+                    &events[..],
+                    [NodeEvent::AuthFailed { peer_id_hex, message }]
+                        if peer_id_hex == DEVICE && message == "bad proof"
+                ),
+                "{events:?}"
+            );
+        }
+
+        #[test]
+        fn a_wire_version_error_emits_version_mismatch_and_stops() {
+            let text = format!("listener speaks lattice-net {} 9", wire::VERSION_ERR_MARK);
+            let (again, events) = report("version", Error::Verify(text.clone()), 1, 2);
+            assert!(!again);
+            assert!(
+                matches!(
+                    &events[..],
+                    [NodeEvent::VersionMismatch { peer_id_hex, message }]
+                        if peer_id_hex == DEVICE && *message == text
+                ),
+                "{events:?}"
+            );
         }
     }
 

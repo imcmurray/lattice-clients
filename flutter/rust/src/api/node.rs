@@ -411,6 +411,8 @@ pub enum LatticeEvent {
     PeerBusy { peer_id_hex: String },
     /// `connect` got a malformed or old-version ticket; nothing was dialed.
     BadTicket { message: String },
+    /// A dial ran out of time; attempt number `attempt` follows after the backoff.
+    Retrying { peer_id_hex: String, attempt: u32 },
 }
 
 /// Max outgoing message size in UTF-8 bytes (for the UI's pre-check).
@@ -476,5 +478,8 @@ fn bridge_event(e: NodeEvent) -> LatticeEvent {
         }
         NodeEvent::PeerBusy { peer_id_hex } => LatticeEvent::PeerBusy { peer_id_hex },
         NodeEvent::BadTicket { message } => LatticeEvent::BadTicket { message },
+        NodeEvent::Retrying { peer_id_hex, attempt } => {
+            LatticeEvent::Retrying { peer_id_hex, attempt }
+        }
     }
 }

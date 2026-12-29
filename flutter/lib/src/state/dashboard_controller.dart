@@ -132,9 +132,13 @@ class DashboardController extends Notifier<DashboardState> {
   /// The root of each device's last session, to name it while reconnecting.
   final Map<String, String> _lastRoot = {};
 
+  /// The current dial's retry line, replaced by the next one.
+  LogLine? _retryLine;
+
   @override
   DashboardState build() {
     _lastRoot.clear();
+    _retryLine = null;
     final stage = ref.watch(appControllerProvider);
     if (stage is! StageUnlocked) {
       _node = null;
@@ -215,7 +219,13 @@ class DashboardController extends Notifier<DashboardState> {
               trust: {...state.trust, peerIdHex: entry.withTrust(trust)});
         }
       case LatticeEvent_Reconnecting(:final peerIdHex):
+        _retryLine = null;
         _log(LogKind.info, 'Reconnecting to ${_lastLabel(peerIdHex)}…');
+      case LatticeEvent_Retrying(:final attempt):
+        final line = LogLine(LogKind.info, retryText(attempt), DateTime.now());
+        // By identity: a message with the same words must stay.
+        _append(line, state.log.where((l) => !identical(l, _retryLine)));
+        _retryLine = line;
       case LatticeEvent_Link(:final peerIdHex, :final direct, :final rttMs):
         state = state.copyWith(links: {
           ...state.links,
@@ -325,6 +335,7 @@ class DashboardController extends Notifier<DashboardState> {
       _log(LogKind.info, 'Going online…');
       node.startListening();
     }
+    _retryLine = null;
     _log(LogKind.info, 'Dialing peer…');
     node.connect(ticket: ticket);
   }
@@ -347,8 +358,12 @@ class DashboardController extends Notifier<DashboardState> {
 
   void clearLog() => state = state.copyWith(log: const []);
 
-  void _log(LogKind kind, String text, {bool verified = false}) {
-    final next = [...state.log, LogLine(kind, text, DateTime.now(), verified: verified)];
+  void _log(LogKind kind, String text, {bool verified = false}) =>
+      _append(LogLine(kind, text, DateTime.now(), verified: verified), state.log);
+
+  /// Sets the console to [log] followed by [line].
+  void _append(LogLine line, Iterable<LogLine> log) {
+    final next = [...log, line];
     // Bound the console.
     state = state.copyWith(log: next.length > 300 ? next.sublist(next.length - 300) : next);
   }

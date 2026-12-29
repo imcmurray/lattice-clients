@@ -121,6 +121,8 @@ pub(crate) const BUSY_ERR: &str = "listener is busy";
 pub(crate) const ACCEPT_TIMEOUT_ERR: &str = "accept timed out after";
 /// Start of the transport error text when a negotiation runs out of time.
 pub(crate) const NEGOTIATION_TIMEOUT_ERR: &str = "negotiation timed out after";
+/// Start of the transport's error text when a connect runs out of time.
+pub(crate) const CONNECT_TIMEOUT_ERR: &str = "connect timed out after";
 
 /// Lock a std mutex, recovering the data if another thread panicked. Callers
 /// must never hold the guard across an `.await`.
@@ -1231,18 +1233,26 @@ pub(crate) enum FailureKind {
     Version,
     /// The listener replied BUSY (retry with backoff).
     Busy,
-    /// Anything else (transport, timeout, …).
+    /// Connecting or negotiating ran out of time (retry with backoff).
+    Timeout,
+    /// Anything else (transport, …).
     Other,
 }
 
 /// Version (checked first: the message carries `VERSION_ERR_MARK`), then
-/// BUSY (`Error::Transport(BUSY_ERR)`), then `Error::Verify` → Auth, else Other.
+/// BUSY (`Error::Transport(BUSY_ERR)`), then a connect or negotiation timeout
+/// (`Error::Transport`), then `Error::Verify` → Auth, else Other.
 pub(crate) fn classify_failure(e: &Error) -> FailureKind {
     if e.to_string().contains(VERSION_ERR_MARK) {
         return FailureKind::Version;
     }
     match e {
         Error::Transport(m) if m == BUSY_ERR => FailureKind::Busy,
+        Error::Transport(m)
+            if m.starts_with(CONNECT_TIMEOUT_ERR) || m.starts_with(NEGOTIATION_TIMEOUT_ERR) =>
+        {
+            FailureKind::Timeout
+        }
         Error::Verify(_) => FailureKind::Auth,
         _ => FailureKind::Other,
     }
@@ -2439,6 +2449,13 @@ mod tests {
         assert_eq!(classify_failure(&Error::Transport("timed out".into())), FailureKind::Other);
         assert_eq!(classify_failure(&Error::Other("x".into())), FailureKind::Other);
         assert_eq!(classify_failure(&Error::Verify(BUSY_ERR.into())), FailureKind::Auth);
+        for m in ["connect timed out after 15s", "negotiation timed out after 15s"] {
+            assert_eq!(classify_failure(&Error::Transport(m.into())), FailureKind::Timeout, "{m}");
+        }
+        assert_eq!(
+            classify_failure(&Error::Other("connect timed out after 15s".into())),
+            FailureKind::Other
+        );
     }
 
     #[test]

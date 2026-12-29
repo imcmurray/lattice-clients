@@ -3,10 +3,13 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lattice_node/src/peer_text.dart';
 import 'package:lattice_node/src/rust/api/node.dart';
 import 'package:lattice_node/src/screens/contacts_screen.dart';
+import 'package:lattice_node/src/screens/dashboard_screen.dart';
+import 'package:lattice_node/src/state/dashboard_controller.dart';
 import 'package:lattice_node/src/widgets/peer_trust_card.dart';
 
 import 'support/fake_node.dart';
@@ -481,6 +484,135 @@ void main() {
         expect(failureText(e), contains(shortA));
       }
     });
+
+    List<LogLine> log(WidgetTester tester) => ProviderScope.containerOf(
+            tester.element(find.byType(DashboardScreen)))
+        .read(dashboardProvider)
+        .log;
+
+    List<LogLine> retries(WidgetTester tester) => log(tester)
+        .where((l) => l.text.contains('Still looking for a route'))
+        .toList();
+
+    Future<void> retry(Harness h, int attempt) =>
+        h.emit(LatticeEvent.retrying(peerIdHex: devA, attempt: attempt));
+
+    testWidgets('retries stay one muted line with the newest number',
+        (tester) async {
+      final h = await pumpApp(tester);
+      for (final attempt in [2, 3, 4]) {
+        await retry(h, attempt);
+      }
+      await settle(tester);
+      expect(retries(tester), hasLength(1));
+      expect(retries(tester).single.text, retryText(4));
+      expect(retries(tester).single.kind, LogKind.info);
+      expect(find.textContaining('Still looking for a route'), findsOneWidget);
+      expect(h.notes, isEmpty);
+      final state = ProviderScope.containerOf(
+              tester.element(find.byType(DashboardScreen)))
+          .read(dashboardProvider);
+      expect(state.peers, isEmpty);
+      expect(state.links, isEmpty);
+      expect(state.trust, isEmpty);
+    });
+
+    testWidgets('another failure keeps its red line above the retry line',
+        (tester) async {
+      final h = await pumpApp(tester);
+      await retry(h, 2);
+      await h.emit(const LatticeEvent.error(message: 'connect: refused'));
+      await retry(h, 4);
+      await settle(tester);
+      final errors = log(tester).where((l) => l.kind == LogKind.error);
+      expect(errors.single.text, 'connect: refused');
+      expect(retries(tester), hasLength(1));
+      expect(log(tester).last.text, retryText(4));
+    });
+
+    testWidgets('a reconnect starts a new retry line', (tester) async {
+      final h = await pumpApp(tester);
+      await retry(h, 2);
+      await h.emit(LatticeEvent.reconnecting(peerIdHex: devA));
+      await retry(h, 2);
+      await settle(tester);
+      final texts = [for (final l in log(tester)) l.text];
+      expect(texts.sublist(texts.length - 3),
+          [retryText(2), 'Reconnecting to $shortA…', retryText(2)]);
+    });
+
+    testWidgets('a new dial starts a new retry line', (tester) async {
+      final node = FakeNode()..owner = const TicketOwner.own();
+      final h = await pumpApp(tester, node: node);
+      await retry(h, 2);
+      ProviderScope.containerOf(tester.element(find.byType(DashboardScreen)))
+          .read(dashboardProvider.notifier)
+          .connect('ticket');
+      await retry(h, 2);
+      await settle(tester);
+      expect(retries(tester), hasLength(2));
+      expect(log(tester).last.text, retryText(2));
+    });
+
+    testWidgets('after clear the next retry adds one line', (tester) async {
+      final h = await pumpApp(tester);
+      await retry(h, 2);
+      await tapOn(tester, find.text('clear'));
+      await retry(h, 3);
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+      expect(log(tester).single.text, retryText(3));
+    });
+
+    testWidgets('a retry line dropped by the limit is added again',
+        (tester) async {
+      final h = await pumpApp(tester);
+      await retry(h, 2);
+      for (var i = 0; i < 300; i++) {
+        await h.emit(LatticeEvent.error(message: 'e$i'));
+      }
+      expect(retries(tester), isEmpty);
+      await retry(h, 3);
+      expect(retries(tester).single.text, retryText(3));
+      expect(log(tester), hasLength(300));
+      expect(log(tester).first.text, 'e1');
+    });
+
+    testWidgets('a message with the same words is never removed',
+        (tester) async {
+      final h = await pumpApp(tester);
+      await h.connect(devA);
+      await h.emit(
+          LatticeEvent.message(peerIdHex: devA, body: retryText(2)));
+      await retry(h, 2);
+      await retry(h, 3);
+      await settle(tester);
+      final messages = log(tester).where((l) => l.kind == LogKind.message);
+      expect(messages.single.text, endsWith(retryText(2)));
+      expect(retries(tester), hasLength(2));
+      expect(log(tester).last.text, retryText(3));
+    });
+
+    for (final size in const [Size(1280, 720), Size(375, 640)]) {
+      testWidgets('the retry line is complete and visible at $size',
+          (tester) async {
+        final h = await pumpApp(tester, size: size);
+        await retry(h, 2);
+        await settle(tester);
+        expect(tester.takeException(), isNull);
+        final line = find.text(retryText(2));
+        await tester.ensureVisible(line);
+        await settle(tester);
+        expect(line.hitTestable(), findsOneWidget);
+        final text = tester.widget<Text>(line);
+        expect(text.maxLines, isNull);
+        expect(text.overflow, isNot(TextOverflow.ellipsis));
+        final rect = tester.getRect(line);
+        expect(rect.left, greaterThanOrEqualTo(0));
+        expect(rect.right, lessThanOrEqualTo(size.width));
+        expect(tester.takeException(), isNull);
+      });
+    }
   });
 
   group('layout and labels', () {
