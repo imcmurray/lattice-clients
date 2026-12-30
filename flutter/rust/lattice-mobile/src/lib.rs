@@ -1733,6 +1733,70 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// An age scrypt file written by age 0.11.5 (work factor 10). Never regenerate it:
+    /// it proves that files written by older apps still open.
+    /// sha256 of the bytes: 63e0b38c4a2c94135a3be6f5a8aa80b23c29cb4c78582e7a3723e983022b3a0b
+    const AGE_0_11_FIXTURE_HEX: &str = "6167652d656e6372797074696f6e2e6f72672f76310a2d3e20736372797074205078425a4b3966382f3479714c437234397547632b772031300a734d7839626b5946416b696b6c34426b4146534f524f714e5962416b2b7a392f3261796e704f6f6579724d0a2d2d2d20744f492f2b57642f55302b6c2b7842684c544a3341754d6141676d766b3068477a6c6c6e4179412b494d490a2de5cb678f0bd9e62c23d6e56e30666d67329d2f0300dfaed66b055e8e6d98092c04edad23c9ecf10ae043fa12c238ee1f6ade2fa03ef273e1e8aa5e2ca8f8be3277a78e9faceb72a66693beda4510d5ce2c42eb85b5d7e0a548bfd67d6b8f486daa640beff5f839fc5edf6bf68ad418338d06b30df2eb97e32c69f349";
+
+    fn age_0_11_fixture() -> Vec<u8> {
+        hex::decode(AGE_0_11_FIXTURE_HEX).expect("fixture hex")
+    }
+
+    #[test]
+    fn age_0_11_identity_file_still_opens() {
+        let dir = tmp_dir("age011-open");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("mkdir");
+
+        let fixture = age_0_11_fixture();
+        assert_eq!(fixture.len(), 275);
+        assert!(fixture.starts_with(b"age-encryption.org/v1\n"));
+        std::fs::write(identity_path(&dir), &fixture).expect("write fixture");
+
+        let loaded = load_mnemonic(&dir, "lattice fixture passphrase").expect("load");
+        assert_eq!(
+            loaded.as_str(),
+            "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn age_0_11_identity_file_rejects_wrong_passphrase() {
+        let dir = tmp_dir("age011-wrong-pass");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        std::fs::write(identity_path(&dir), age_0_11_fixture()).expect("write fixture");
+
+        match load_mnemonic(&dir, "not the passphrase") {
+            Err(Error::Crypto(msg)) => {
+                assert!(msg.contains("decrypt failed (wrong passphrase?)"), "{msg}")
+            }
+            Err(e) => panic!("expected Error::Crypto, got {e}"),
+            Ok(_) => panic!("wrong passphrase must not decrypt"),
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn encrypt_then_decrypt_file_roundtrips() {
+        let dir = tmp_dir("age-roundtrip");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("mkdir");
+
+        let pass = "correct horse battery staple";
+        let plaintext = b"some secret bytes \x00\xff";
+        let path = Path::new(&dir).join("roundtrip.age");
+        std::fs::write(&path, encrypt(pass, plaintext).expect("encrypt")).expect("write");
+
+        let decrypted = decrypt_file(&path, pass, "identity").expect("decrypt");
+        assert_eq!(decrypted.as_slice(), plaintext);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn recover_summary_matches_generated() {
         let generated = generate_identity().expect("generate");
