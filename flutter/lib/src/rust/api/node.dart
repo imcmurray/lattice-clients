@@ -66,6 +66,10 @@ abstract class Node implements RustOpaqueInterface {
   /// The dial ticket for this node (binds the transport if needed). Render as QR.
   Future<String> myTicket();
 
+  /// Report that the device's network may have changed (needed on Android).
+  /// Returns at once and does nothing while the node is offline.
+  void networkChange();
+
   /// Unlock: decrypt the stored identity in `dir` with `passphrase` and build
   /// a node. Network binds lazily on `startListening`/`connect`.
   static Future<Node> open({required String dir, required String passphrase}) =>

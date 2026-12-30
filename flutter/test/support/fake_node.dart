@@ -48,6 +48,12 @@ class FakeNode extends Fake implements Node {
       StreamController<LatticeEvent>.broadcast();
   int subscriptions = 0;
 
+  /// Calls to `networkChange`.
+  int networkChanges = 0;
+
+  @override
+  void networkChange() => networkChanges++;
+
   List<ContactInfo> stored = <ContactInfo>[];
   String? loadError;
   Object? listThrows;

@@ -1,6 +1,6 @@
 # The slow first LAN connection (issue 25)
 
-Read against Lattice `6c9451f` (the commit the release workflows pin) and iroh
+Read against Lattice `6c9451f` (the commit the release workflows then pinned) and iroh
 1.5.0. Reproduced with two isolated nodes and with the app on an Android 14
 emulator. The original phone log had rolled over, so what happened that day is
 partly inferred.
@@ -79,9 +79,9 @@ The last case is the reported pattern.
 ## Also found
 
 - iroh cannot see network changes on Android by itself. The app has to report them
-  with `Endpoint::network_change`, and neither Lattice nor this app does. A phone
-  that changes networks while online can keep old addresses. Not tested, and not
-  shown to be part of this issue.
+  with `Endpoint::network_change`. Until this was added, a phone that changed
+  networks while online could keep old addresses. Not shown to be part of this
+  issue.
 
 ## What to do next
 
@@ -90,7 +90,6 @@ The last case is the reported pattern.
   it running when the app leaves the screen.
 - A ticket stops working when the app that made it restarts, because the network
   key is new at each start. Not shown to be part of this issue.
-- Consider reporting Android network changes to iroh; this needs a small addition
-  in Lattice.
+- Done: report Android network changes to iroh.
 - If the pattern returns, save the phone's log, including the events buffer
   (`am_freeze`), before it rolls over.
