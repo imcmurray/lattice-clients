@@ -41,7 +41,7 @@ jobs:
         with:
           repository: imcmurray/lattice
           path: Lattice
-          ref: 45aae23c8f957f1d6a7e9ad4ce35e24fce7e146e
+          ref: 7eb14e0b4dc17967ce33f31a7aa5e6b406756f73
 
       - name: Set up Rust (MSVC target)
         uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88 # master
