@@ -5,6 +5,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # No semver-major-days: Dependabot doesn't support it for github-actions.
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: ci
 
@@ -13,6 +16,9 @@ updates:
     directory: /flutter
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
     commit-message:
       prefix: deps
 
@@ -22,5 +28,8 @@ updates:
     directory: /flutter/rust
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
     commit-message:
       prefix: deps
